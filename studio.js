@@ -1,0 +1,177 @@
+import I from "./icons.js";
+import { cat, dates, names, note, occasion, themes } from "./companion.js";
+import { protectedBook } from "./storage.js";
+import { btn, line, esc, today, tabs, field } from "./ui.js";
+export function companions({
+  idx,
+  rows,
+  profile,
+  modal,
+  book,
+  preferences,
+  formPage,
+  letterIndex,
+}) {
+  function studio() {
+    const days = idx.days.size;
+    const medals = [
+      ["初次见面", rows.length > 0],
+      ["一周足迹", days >= 7],
+      ["三十日记", days >= 30],
+      ["百笔小能手", rows.length >= 100],
+      ["对账达人", !!book.balanced],
+      ["守护账本", !!book.baseline],
+    ];
+    modal(
+      "小妍的手账",
+      '<div class="studio">' +
+        cat(profile.avatar) +
+        "<strong>" +
+        days +
+        " 个记账日 · 陪伴等级 " +
+        (1 + Math.floor(Math.sqrt(days))) +
+        "</strong><p>" +
+        dates(profile, today()).join(" · ") +
+        '</p></div><div class="medals">' +
+        medals
+          .map(
+            ([l, v]) =>
+              '<div class="' +
+              (v ? "won" : "") +
+              '">' +
+              I[v ? "flower-2" : "lock-keyhole"] +
+              l +
+              "</div>",
+          )
+          .join("") +
+        "</div>" +
+        line("looks", "palette", "小猫装扮与头像") +
+        line("letter", "mail", "小妍的信箱") +
+        line("special", "heart", "纪念日与私人信件") +
+        line("memory", "calendar-days", "本月纪念卡") +
+        line(
+          "disable",
+          "eye",
+          profile.hideCat ? "重新显示小猫" : "关闭首页小猫与问候",
+        ) +
+        line("quiet", "sparkles", profile.quiet ? "开启动画" : "关闭动画"),
+    );
+  }
+  function looks() {
+    const choices = (a) =>
+      '<div class="costume">' +
+      names
+        .map((x, i) =>
+          btn(
+            a + ":" + i,
+            cat(i) + "<small>" + x + "</small>",
+            profile[a] === i ? "chosen" : "",
+          ),
+        )
+        .join("") +
+      "</div>";
+    modal(
+      "小猫装扮",
+      "<h3>首页造型</h3>" +
+        btn(
+          "pose:-1",
+          "跟随时间和节日 " + (profile.pose < 0 ? "✓" : ""),
+          "text",
+        ) +
+        choices("pose") +
+        "<h3>我的头像</h3>" +
+        choices("avatar"),
+    );
+  }
+  function themePicker() {
+    modal(
+      "选择手账封面",
+      '<div class="themes">' +
+        themes
+          .map((x, i) =>
+            btn(
+              "skin:" + i,
+              cat(i) +
+                "<strong>" +
+                x +
+                (profile.theme === i ? " ✓" : "") +
+                "</strong>",
+              "swatch t" + i,
+            ),
+          )
+          .join("") +
+        "</div><h3>装饰天气</h3>" +
+        tabs(
+          "weather",
+          { auto: "随主题", sun: "晴光", rain: "细雨", snow: "飘雪" },
+          profile.weather,
+        ) +
+        "<p>仅作装饰，不会读取定位。</p>",
+    );
+  }
+  function mailbox() {
+    modal(
+      "写给小妍",
+      '<div class="mail">' +
+        cat(occasion(profile, today()).includes("生日") ? 8 : 7) +
+        "<h3>" +
+        esc(occasion(profile, today()) || "小妍，见字如面") +
+        "</h3><p>" +
+        esc(note(profile, today(), letterIndex)) +
+        "</p>" +
+        btn("another", "再拆一封 " + I.heart, "text") +
+        "</div>" +
+        btn("special", "写一封私信", "secondary"),
+    );
+  }
+  function personal() {
+    if (!protectedBook())
+      return modal(
+        "给小妍的秘密",
+        "<p>生日、纪念日和私信只保存在加密账本中，请先设置本机密码。</p>" +
+          btn("security", "设置密码", "primary"),
+      );
+    formPage(
+      "只给小妍看",
+      field(
+        "在一起的日子",
+        "anniversary",
+        profile.anniversary,
+        "date",
+        'max="' + today() + '"',
+      ) +
+        field(
+          "生日",
+          "birthday",
+          profile.birthday,
+          "date",
+          'max="' + today() + '"',
+        ) +
+        '<label>新增私信<textarea name="text" maxlength="2000" placeholder="想对小妍说的话"></textarea></label>' +
+        field("这一天起才可拆信（可留空）", "date", "", "date") +
+        "<p>以本机日期为准。已有 " +
+        profile.notes.length +
+        " 封私信。</p>" +
+        profile.notes
+          .map((n, i) =>
+            line(
+              "forget:" + i,
+              "trash-2",
+              "移除第 " + (i + 1) + " 封",
+              n.date || "随时可读",
+            ),
+          )
+          .join(""),
+      "保存",
+      (v) =>
+        preferences({
+          birthday: v.birthday,
+          anniversary: v.anniversary,
+          notes: v.text.trim()
+            ? [...profile.notes, { text: v.text.trim(), date: v.date }]
+            : profile.notes,
+        }),
+    );
+  }
+  return { studio, looks, themePicker, mailbox, personal };
+}

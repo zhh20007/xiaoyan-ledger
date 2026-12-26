@@ -12,13 +12,14 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' blob:;object-src 'none';base-uri 'none';form-action 'none'"
+      content="default-src 'self';script-src 'self' 'wasm-unsafe-eval';worker-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' blob:;object-src 'none';base-uri 'none';form-action 'none'"
     />
     <title>小妍账本</title>
     <link rel="manifest" href="./app.webmanifest" />
     <link rel="apple-touch-icon" href="./180.png" />
     <link rel="icon" href="./192.png" />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./diary.css" />
     <script type="module" src="./app.js"></script>
   </head>
   <body>

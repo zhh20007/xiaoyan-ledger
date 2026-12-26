@@ -1,0 +1,232 @@
+import I from "./icons.js";
+import { check, cents, kinds } from "./ledger.js";
+import { calculate, duplicate } from "./tools.js";
+import { celebrate } from "./companion.js";
+import { $, today, esc, amount, icon, btn, tabs } from "./ui.js";
+export function editEntry(
+  {
+    book,
+    again,
+    profile,
+    classic,
+    rows,
+    date,
+    idx,
+    remaining,
+    modal,
+    run,
+    save,
+    savedDate,
+    finish,
+    toast,
+  },
+  ...args
+) {
+  function editor(type = "income", r = null, parent = null, seed = null) {
+    const currentPlan = seed?.plan || r?.plan;
+    const editing = !!r;
+    if (seed)
+      r = {
+        ...seed,
+        time: new Date().toTimeString().slice(0, 5),
+        date: seed.date || today(),
+        split: seed.split || [],
+        note: seed.note || "",
+        id: undefined,
+      };
+
+    let locked = !!(parent || r?.parent || r?.fen < 0);
+    const part = r?.split || [];
+    let limit = parent ? remaining(parent) : 0;
+    let initialDate = parent && parent.date > date ? parent.date : date;
+    modal(
+      parent
+        ? "退还押金"
+        : editing
+          ? "编辑账目"
+          : initialDate === today()
+            ? "记一笔"
+            : "记一笔 · " + initialDate,
+      '<form id="editor">' +
+        (!locked && !editing
+          ? '<div class="exports">' +
+            btn("smart", I.sparkles + " 一句话 / 票据") +
+            btn("plans", I["calendar-days"] + " 常用模板") +
+            "</div>"
+          : "") +
+        (locked ? "<p>退款会从暂收中扣除</p>" : tabs("kind", kinds, type)) +
+        '<label class="cash">金额（元）<input aria-label="金额" required name="amount" inputmode="decimal" placeholder="0.00" value="' +
+        (r ? amount(r.fen) : parent ? amount(limit) : "") +
+        '"></label><label>事项<input required name="item" maxlength="100" placeholder="选择或输入事项" value="' +
+        esc(r?.item || parent?.item || "") +
+        '"></label><div class="chips" id="items"></div><label>收付方式<input name="method" required maxlength="60" value="' +
+        esc(r?.method || parent?.method || methods[0]) +
+        '"></label><div class="chips">' +
+        methods.map((m) => btn("method:" + m, m)).join("") +
+        "</div><details " +
+        (part.length ? "open" : "") +
+        '><summary>拆分收付方式</summary><div id="parts"></div>' +
+        btn("part", "＋ 添加拆分", "text") +
+        '</details><div class="pair"><label>日期<input type="date" required name="date" value="' +
+        (r?.date || initialDate) +
+        '"></label><label>时间<input type="time" name="time" value="' +
+        esc(r ? r.time.slice(0, 5) : new Date().toTimeString().slice(0, 5)) +
+        '"></label></div><label>备注<input name="note" placeholder="选填" value="' +
+        esc(r?.note || "") +
+        '"></label><footer><button class="primary">保存</button>' +
+        (!r && !parent
+          ? '<button value="more" class="secondary">保存并继续</button>'
+          : "") +
+        "</footer></form>",
+    );
+    const f = $("#editor");
+    function change(k) {
+      type = k;
+      $("#items").innerHTML = [
+        ...new Set([
+          ...idx.popular
+            .filter((p) => p.type === k)
+            .slice(0, 3)
+            .map((p) => p.item),
+          ...categories[k],
+        ]),
+      ]
+        .map((s) => btn("item:" + s, esc(s)))
+        .join("");
+      f.querySelectorAll(".tabs button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.a === "kind:" + k),
+      );
+    }
+    change(type);
+    keypad(f);
+    function add(p) {
+      $("#parts").insertAdjacentHTML(
+        "beforeend",
+        '<div class="pair"><input aria-label="拆分方式" required placeholder="方式" value="' +
+          esc(p?.method || "") +
+          '"><input aria-label="拆分金额" required inputmode="decimal" placeholder="金额" value="' +
+          (p ? amount(p.fen) : "") +
+          '">' +
+          icon("remove", "x", "移除拆分") +
+          "</div>",
+      );
+    }
+    part.forEach(add);
+    f.onclick = (e) => {
+      let b = e.target.closest("button");
+      if (!b?.dataset.a) return;
+      let [a, ...segments] = b.dataset.a.split(":");
+      const v = segments.join(":");
+      if (a === "item" && !editing && !locked) {
+        const common = idx.popular.find((p) => p.type === type && p.item === v);
+        if (common?.method)
+          f.elements.namedItem("method").value = common.method;
+      }
+      if (a === "kind") {
+        change(v);
+        f.elements.namedItem("item").value = "";
+      }
+      if (["item", "method"].includes(a)) {
+        f.elements.namedItem(a).value = v;
+        f.querySelectorAll('[data-a^="' + a + ':"]').forEach((x) =>
+          x.classList.toggle("choice", x === b),
+        );
+      }
+      if (a === "part") add();
+      if (a === "remove") b.parentNode.remove();
+    };
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      run(async () => {
+        const v = Object.fromEntries(new FormData(f)),
+          sign = locked ? -1 : 1;
+        const split = Array.from(f.querySelectorAll("#parts .pair"), (el) => ({
+          method: el.children[0].value.trim(),
+          fen: sign * cents(el.children[1].value),
+        }));
+        let fen = calculate(v.amount);
+        check(fen > 0, "金额要大于 0");
+        const entry = {
+          id: r?.id || crypto.randomUUID(),
+          plan: currentPlan,
+          type,
+          item: v.item.trim(),
+          date: v.date,
+          time: v.time,
+          note: v.note.trim(),
+          method: split.length
+            ? split.map((p) => p.method).join(" + ")
+            : v.method.trim(),
+          fen: sign * fen,
+          deleted: false,
+          parent: parent?.id || r?.parent || "",
+          stamp: Date.now(),
+          split,
+        };
+        if (
+          duplicate(rows, entry) &&
+          !confirm("同日已有相同金额、事项和方式，仍要保存这笔吗？")
+        )
+          return;
+        await save({
+          records: editing
+            ? book.records.map((x) => (x.id === r.id ? entry : x))
+            : [...book.records, entry],
+        });
+        savedDate(v.date);
+        finish("已保存");
+        celebrate(profile);
+        if (e.submitter?.value === "more") again(type);
+      });
+    };
+  }
+  function keypad(f) {
+    const input = f.elements.namedItem("amount");
+    input.inputMode = classic ? "decimal" : "none";
+    const pad = document.createElement("div");
+    pad.className = "keypad";
+    pad.innerHTML = [
+      "1",
+      "2",
+      "3",
+      "+",
+      "4",
+      "5",
+      "6",
+      "−",
+      "7",
+      "8",
+      "9",
+      "⌫",
+      ".",
+      "0",
+      "清空",
+      "=",
+    ]
+      .map((x) => btn("digit:" + x, x))
+      .join("");
+    input.parentElement.after(pad);
+    pad.onclick = (e) => {
+      const x = e.target.closest("button")?.textContent;
+      if (!x) return;
+      try {
+        const n = input.value;
+        if (x === "=") input.value = (calculate(n) / 100).toFixed(2);
+        else if (x === "⌫") input.value = n.slice(0, -1);
+        else if (x === "清空") input.value = "";
+        else if (n.length < 80)
+          input.value = n + (x === "." && (!n || /[+−]$/.test(n)) ? "0." : x);
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+  }
+  const categories = {
+    income: ["物业费", "停车费", "租金", "工资", "其他"],
+    expense: ["采购", "维修", "水电", "餐饮", "交通", "其他"],
+    deposit: ["押金", "保证金", "暂收"],
+  };
+  const methods = ["微信", "现金", "支付宝", "银行转账", "其他"];
+
+  return editor(...args);
+}

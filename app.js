@@ -1,3 +1,111 @@
+import { companions } from "./studio.js";
+function studioViews() {
+  return companions({
+    idx,
+    rows,
+    profile,
+    modal,
+    book,
+    preferences,
+    formPage,
+    letterIndex,
+  });
+}
+import { editEntry } from "./editor.js";
+function editor(...args) {
+  return editEntry(
+    {
+      book,
+      again: editor,
+      profile,
+      classic,
+      rows,
+      date,
+      idx,
+      remaining,
+      modal,
+      run,
+      save,
+      savedDate(v) {
+        date = v;
+        resetFilters();
+      },
+      finish,
+      toast,
+    },
+    ...args,
+  );
+}
+import {
+  $,
+  main,
+  dialog,
+  esc,
+  btn,
+  icon,
+  pad,
+  iso,
+  today,
+  dt,
+  shift,
+  amount,
+  heading,
+  glyph,
+  tabs,
+  line,
+  field,
+} from "./ui.js";
+import {
+  protect,
+  unlock,
+  lock,
+  protectedBook,
+  historyDays,
+  restoreDay,
+} from "./storage.js";
+import { checkedProfile } from "./ledger.js";
+import {
+  calculate,
+  parseLines,
+  duplicate,
+  due,
+  indexRows,
+  scan,
+  excel,
+  reconcile,
+} from "./tools.js";
+import { trends, card } from "./report.js";
+import {
+  cat,
+  dates,
+  mood,
+  themes,
+  names,
+  note,
+  occasion,
+  greeting,
+  decorate,
+  celebrate,
+} from "./companion.js";
+let cachedRecords;
+let classic = false;
+try {
+  classic = localStorage.getItem("xy12.layout") === "11";
+} catch {}
+let idx,
+  profile,
+  reportRows = [],
+  reportLabel = "",
+  criteria = {},
+  limit = 60,
+  selected = new Set(),
+  batch = false,
+  folded = new Set(),
+  drafts = [],
+  letterIndex = 0,
+  previewProfile,
+  verification = false,
+  dayLimit = 50;
 import I from "./icons.js";
 import {
   check,
@@ -12,43 +120,6 @@ import {
   validate,
   validDate,
 } from "./ledger.js";
-const $ = (s) => document.querySelector(s),
-  main = $("main"),
-  dialog = $("dialog");
-const esc = (s) =>
-  String(s)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-const btn = (a, label, c = "", aria = "") =>
-  '<button type="button" data-a="' +
-  esc(a) +
-  '" class="' +
-  c +
-  '" ' +
-  (aria ? 'aria-label="' + esc(aria) + '"' : "") +
-  ">" +
-  label +
-  "</button>";
-const icon = (a, i, l, c = "circle") => btn(a, I[i], c, l);
-const pad = (n) => String(n).padStart(2, "0");
-const iso = (d) =>
-  [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-");
-const today = () => iso(new Date());
-const dt = (s) => new Date(s + "T12:00:00");
-const shift = (s, n) => {
-  let d = dt(s);
-  d.setDate(d.getDate() + n);
-  return iso(d);
-};
-const categories = {
-  income: ["物业费", "停车费", "租金", "工资", "其他"],
-  expense: ["采购", "维修", "水电", "餐饮", "交通", "其他"],
-  deposit: ["押金", "保证金", "暂收"],
-};
-const methods = ["微信", "现金", "支付宝", "银行转账", "其他"];
 const pages = ["首页", "明细", "报表", "我的"],
   symbols = ["house", "receipt-text", "chart-column", "user-round"];
 let book,
@@ -73,7 +144,6 @@ const money = (n) =>
       Math.floor(Math.abs(n) / 100).toLocaleString("en-US") +
       "." +
       pad(Math.abs(n) % 100);
-const amount = (n) => (Math.abs(n) / 100).toFixed(2);
 function toast(s) {
   let el = $("output");
   (dialog.open ? dialog : document.body).append(el);
@@ -86,6 +156,7 @@ function close() {
   dialog.close();
   dialog.innerHTML = "";
   preview = null;
+  previewProfile = null;
 }
 function modal(title, body) {
   document.body.append($("output"));
@@ -98,9 +169,6 @@ function modal(title, body) {
     body;
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-}
-function heading(title, more = "") {
-  return "<header><h2>" + title + "</h2>" + more + "</header>";
 }
 const live = (rs) => rs.filter((r) => !r.deleted);
 const itemIcon = (r) =>
@@ -117,13 +185,12 @@ const itemIcon = (r) =>
   { income: "banknote", expense: "shopping-bag", deposit: "hand-coins" }[
     r.type
   ];
-const glyph = (i, c = "") => '<i class="' + c + '">' + I[i] + "</i>";
 function list(rs) {
   if (!rs.length)
     return (
       '<div class="empty">' +
-      glyph("book-heart") +
-      "<strong>这里还没有记录</strong>" +
+      (profile.hideCat ? glyph("book-heart") : cat(3)) +
+      "<strong>这一页，还等着你来写</strong>" +
       btn("new", "记一笔 " + I["arrow-right"], "text") +
       "</div>"
     );
@@ -147,7 +214,12 @@ function list(rs) {
           (book.hide ? "" : r.type === "expense" || r.fen < 0 ? "−" : "+") +
           money(Math.abs(r.fen)) +
           "</b>",
-        "row",
+        "row" +
+          (batch && page === 1
+            ? selected.has(r.id)
+              ? " picked"
+              : " selectable"
+            : ""),
       ),
     )
     .join("");
@@ -193,8 +265,19 @@ function hero(t) {
     Math.min(11, 64 / money(t.net).length) +
     'cqw,46px)"><em>¥</em>' +
     money(t.net) +
-    "</strong></div>" +
-    btn("letter", '<img src="./momo.webp" alt="给小妍的信">', "kitty") +
+    "</strong><small class='balance-caption'>" +
+    (date === today() ? "今日" : date.slice(5).replace("-", "/")) +
+    "净收支  " +
+    money(totals(idx.days.get(date) || []).net) +
+    "</small></div>" +
+    (profile.hideCat
+      ? ""
+      : btn(
+          "letter",
+          cat(mood(profile, today(), new Date().getHours())),
+          "kitty",
+          "给小妍的信",
+        )) +
     '<div class="stats">' +
     Object.keys(kinds)
       .map((k, j) =>
@@ -215,8 +298,8 @@ function hero(t) {
   );
 }
 function home() {
-  const m = rows.filter((r) => r.date.startsWith(month())),
-    day = rows.filter((r) => r.date === date);
+  const m = idx.months.get(month()) || [],
+    day = idx.days.get(date) || [];
   const start = shift(date, -((dt(date).getDay() + 6) % 7));
   const week = [..."一二三四五六日"]
     .map((s, i) => {
@@ -224,8 +307,7 @@ function home() {
       return btn(
         "day:" + d,
         s + "<b>" + Number(d.slice(-2)) + "</b><u></u>",
-        (d === date ? "selected " : "") +
-          (rows.some((r) => r.date === d) ? "dot" : ""),
+        (d === date ? "selected " : "") + (idx.days.has(d) ? "dot" : ""),
         d,
       );
     })
@@ -236,6 +318,13 @@ function home() {
       '<span class="brand">' + I["book-heart"] + "小妍账本</span>",
       picker(),
     ) +
+    (profile.hideCat
+      ? ""
+      : '<div class="hello">' +
+        I.heart +
+        (occasion(profile, today()) || greeting(new Date().getHours())) +
+        btn("letter", I.mail + " 拆信", "text") +
+        "</div>") +
     hero(totals(m)) +
     '<div class="quick">' +
     ["收入", "支出", "暂收", "日结"]
@@ -249,7 +338,15 @@ function home() {
         ),
       )
       .join("") +
-    '</div><div class="paper">' +
+    '</div><div class="launch">' +
+    btn("smart", I.sparkles + " 一句话记账") +
+    btn(
+      "plans",
+      I["calendar-check"] +
+        " 模板" +
+        (due(profile.plans, rows, today()).length ? " · 待记" : ""),
+    ) +
+    '</div></div><div class="paper">' +
     heading(
       (date === today()
         ? "今天"
@@ -264,16 +361,11 @@ function home() {
     '<div class="week">' +
     week +
     "</div>" +
-    list(day) +
+    list(day.slice(0, dayLimit)) +
+    (day.length > dayLimit ? btn("moreday", "加载更多", "secondary") : "") +
     "</div>"
   );
 }
-const tabs = (a, opts, val) =>
-  '<div class="tabs">' +
-  Object.entries(opts)
-    .map(([k, v]) => btn(a + ":" + k, v, k === val ? "active" : ""))
-    .join("") +
-  "</div>";
 function records() {
   return (
     heading("账目明细", picker()) +
@@ -283,17 +375,58 @@ function records() {
     I.search +
     '<input type="search" placeholder="搜本月事项、备注或方式" value="' +
     esc(query) +
-    '"></label><div id="results"></div></section>'
+    '"></label><div class="spread">' +
+    btn(
+      "advanced",
+      I["settings-2"] + (Object.keys(criteria).length ? " 筛选中" : " 筛选"),
+      "text",
+    ) +
+    btn("batch", batch ? "结束多选" : "批量修改", "text") +
+    "</div>" +
+    (batch ? btn("applyBatch", "修改已选账目", "secondary") : "") +
+    '<div id="results"></div></section>'
   );
 }
 function results() {
-  let rs = rows.filter(
+  const rs = (
+    criteria.from || criteria.to || criteria.all
+      ? rows
+      : idx.months.get(month()) || []
+  ).filter(
     (r) =>
-      r.date.startsWith(month()) &&
       (!filter || r.type === filter) &&
-      [r.item, r.method, r.note].some((s) => s.includes(query)),
+      (!criteria.from || r.date >= criteria.from) &&
+      (!criteria.to || r.date <= criteria.to) &&
+      (!criteria.method ||
+        r.method.includes(criteria.method) ||
+        r.split.some((p) => p.method.includes(criteria.method))) &&
+      (!criteria.min || Math.abs(r.fen) >= criteria.min) &&
+      (!criteria.max || Math.abs(r.fen) <= criteria.max) &&
+      [r.item, r.method, r.note, (r.fen / 100).toFixed(2)].some((s) =>
+        s.includes(query),
+      ),
   );
-  $("#results").innerHTML = dated(rs);
+  let html = "",
+    prev = "";
+  for (const r of rs.slice(0, limit)) {
+    if (prev !== r.date) {
+      prev = r.date;
+      html += btn(
+        "fold:" + r.date,
+        I[folded.has(prev) ? "chevron-right" : "chevron-down"] + prev,
+        "group",
+      );
+    }
+    if (!folded.has(prev)) html += list([r]);
+  }
+  $("#results").innerHTML =
+    html +
+    (rs.length > limit
+      ? btn("more", "继续查看 · " + limit + " / " + rs.length, "secondary")
+      : "") +
+    (rs.length ? "" : list([]));
+  if (batch)
+    $("[data-a=applyBatch]").textContent = "修改已选 " + selected.size + " 笔";
 }
 function report() {
   const start = shift(date, -((dt(date).getDay() + 6) % 7));
@@ -302,6 +435,11 @@ function report() {
       ? r.date >= start && r.date <= shift(start, 6)
       : r.date.startsWith(date.slice(0, { 日: 10, 月: 7, 年: 4 }[period])),
   );
+  reportRows = rs;
+  reportLabel =
+    period === "周"
+      ? start + " 至 " + shift(start, 6)
+      : date.slice(0, { 日: 10, 月: 7, 年: 4 }[period]);
   const t = totals(rs);
   const group = new Map();
   for (const r of rs) {
@@ -323,7 +461,15 @@ function report() {
     money(t.net) +
     "</b></div>" +
     summary(t) +
-    "</section><section><h2>分类汇总</h2>" +
+    (book.hide
+      ? ""
+      : '<div class="exports">' +
+        btn("xlsx", I["file-spreadsheet"] + " Excel") +
+        btn("png", I.download + " 存为图片") +
+        "</div>") +
+    "</section>" +
+    (book.hide || !rs.length ? "" : trends(rs, period, date, shift, money)) +
+    "<section><h2>分类汇总</h2>" +
     (sorted
       .map(
         ([k, n]) =>
@@ -365,29 +511,52 @@ function summary(t) {
     "</b></p>"
   );
 }
-function line(a, i, l, sub = "") {
-  return btn(
-    a,
-    glyph(i) +
-      "<span>" +
-      l +
-      (sub ? "<small>" + esc(sub) + "</small>" : "") +
-      "</span>" +
-      I["chevron-right"],
-    "row",
-  );
-}
 function mine() {
   return (
-    heading("我的账本", btn("letter", I.mail + " 小妍收", "text")) +
+    heading(
+      "我的账本",
+      protectedBook()
+        ? btn("lock", I["lock-keyhole"] + " 锁定", "text")
+        : btn("security", I["shield-check"] + " 加密", "text"),
+    ) +
+    (profile.hideCat
+      ? ""
+      : btn(
+          "studio",
+          cat(profile.avatar) +
+            "<span><strong>小妍的手账</strong><small>记账 " +
+            idx.days.size +
+            " 天 · " +
+            rows.length +
+            " 笔</small></span>" +
+            I["chevron-right"],
+          "profile",
+        )) +
+    "<section>" +
+    line(
+      "security",
+      "lock-keyhole",
+      "密码与安全",
+      protectedBook() ? "本机已加密 · 离开 2 分钟锁定" : "设置本机密码",
+    ) +
+    line(
+      "snapshots",
+      "clock-3",
+      "历史快照与撤销",
+      "保留最近 " + (book.keep || 30) + " 天",
+    ) +
+    line("health", "shield-check", "备份检查", health()) +
+    "</section>" +
     "<section>" +
     line(
       "export",
       "download",
       "加密备份",
-      book.saved ? "上次生成于 " + book.saved : "建议每周保存到 iCloud 云盘",
+      book.baseline
+        ? "已确认保存于 " + book.saved
+        : "建议每周保存到 iCloud 云盘",
     ) +
-    line("import", "upload", "导入账本", "支持小妍账本 9、10 和 11") +
+    line("import", "upload", "导入账本", "支持小妍账本 9 至 12") +
     (book.previous ? line("undo", "rotate-ccw", "找回导入前的账本") : "") +
     line(
       "trash",
@@ -396,12 +565,15 @@ function mine() {
       book.records.length - rows.length + " 笔",
     ) +
     "</section><section>" +
-    line("theme", "palette", "主题配色", book.mint ? "薄荷奶绿" : "蜜桃奶油") +
+    line("theme", "palette", "主题配色", themes[profile.theme]) +
     line(
       "hide",
       book.hide ? "eye-off" : "eye",
       book.hide ? "显示金额" : "隐藏金额",
     ) +
+    line("studio", "heart", "小妍猫与纪念日", "头像、信箱和装扮") +
+    line("plans", "calendar-check", "模板与周期账目") +
+    line("changelog", "book-heart", "更新记录与恢复") +
     line("help", "smartphone", "添加到手机桌面") +
     line(
       "storage",
@@ -410,18 +582,57 @@ function mine() {
       ready ? "离线资源已就绪" : "离线资源尚未就绪",
     ) +
     (waiting ? line("update", "download", "安装新版本") : "") +
-    '</section><p class="center">小妍账本 · 11.0</p>'
+    '</section><p class="center">小妍账本 · 12.0</p>'
   );
 }
 function render() {
-  rows = live(book.records).sort(
-    (a, b) =>
-      (b.date + b.time).localeCompare(a.date + a.time) || b.stamp - a.stamp,
-  );
-  document.body.classList.toggle("mint", !!book.mint);
+  if (cachedRecords !== book.records) {
+    cachedRecords = book.records;
+    rows = live(book.records).sort(
+      (a, b) =>
+        (b.date + b.time).localeCompare(a.date + a.time) || b.stamp - a.stamp,
+    );
+    idx = indexRows(rows);
+  }
+  profile = checkedProfile(book.profile || { theme: book.mint ? 2 : 0 });
+  decorate(profile, today());
+  document.body.classList.toggle("classic", classic);
+  if (
+    !profile.quiet &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    const before = main.dataset.page;
+    if (before !== undefined && before !== String(page))
+      main.animate(
+        [
+          { opacity: 0.4, transform: "translateY(6px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 180 },
+      );
+    main.dataset.page = page;
+  }
   main.className = page === 0 ? "home" : "";
   main.innerHTML = [home, records, report, mine][page]();
   if (page === 1) results();
+  if (
+    page === 0 &&
+    !profile.quiet &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+    !book.hide
+  )
+    $(".balance strong").animate(
+      [
+        { opacity: 0.7, transform: "translateY(3px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 220 },
+    );
+  if (classic && page === 3)
+    main.insertAdjacentHTML(
+      "afterbegin",
+      btn("layout", "返回 12.0 手账界面", "secondary"),
+    );
   if (
     page === 0 &&
     !book.records.length &&
@@ -436,7 +647,8 @@ function render() {
     page === 0 &&
     book.records.length &&
     !book.hide &&
-    shift(book.saved || book.started || today(), 7) <= today()
+    shift((book.baseline && book.saved) || book.started || today(), 7) <=
+      today()
   )
     main.insertAdjacentHTML(
       "beforeend",
@@ -454,121 +666,6 @@ function render() {
         btn("page:" + i, I[symbols[i]] + p, page === i ? "current" : ""),
     )
     .join("");
-}
-function editor(type = "income", r = null, parent = null) {
-  let locked = !!(parent || r?.parent || r?.fen < 0);
-  const part = r?.split || [];
-  let limit = parent ? remaining(parent) : 0;
-  let initialDate = parent && parent.date > date ? parent.date : date;
-  modal(
-    parent
-      ? "退还押金"
-      : r
-        ? "编辑账目"
-        : initialDate === today()
-          ? "记一笔"
-          : "记一笔 · " + initialDate,
-    '<form id="editor">' +
-      (locked ? "<p>退款会从暂收中扣除</p>" : tabs("kind", kinds, type)) +
-      '<label class="cash">金额（元）<input aria-label="金额" required name="amount" inputmode="decimal" placeholder="0.00" value="' +
-      (r ? amount(r.fen) : parent ? amount(limit) : "") +
-      '"></label><label>事项<input required name="item" maxlength="100" placeholder="选择或输入事项" value="' +
-      esc(r?.item || parent?.item || "") +
-      '"></label><div class="chips" id="items"></div><label>收付方式<input name="method" required maxlength="60" value="' +
-      esc(r?.method || parent?.method || methods[0]) +
-      '"></label><div class="chips">' +
-      methods.map((m) => btn("method:" + m, m)).join("") +
-      "</div><details " +
-      (part.length ? "open" : "") +
-      '><summary>拆分收付方式</summary><div id="parts"></div>' +
-      btn("part", "＋ 添加拆分", "text") +
-      '</details><div class="pair"><label>日期<input type="date" required name="date" value="' +
-      (r?.date || initialDate) +
-      '"></label><label>时间<input type="time" name="time" value="' +
-      esc(r ? r.time.slice(0, 5) : new Date().toTimeString().slice(0, 5)) +
-      '"></label></div><label>备注<input name="note" placeholder="选填" value="' +
-      esc(r?.note || "") +
-      '"></label><footer><button class="primary">保存</button>' +
-      (!r && !parent
-        ? '<button value="more" class="secondary">保存并继续</button>'
-        : "") +
-      "</footer></form>",
-  );
-  const f = $("#editor");
-  function change(k) {
-    type = k;
-    $("#items").innerHTML = categories[k]
-      .map((s) => btn("item:" + s, s))
-      .join("");
-    f.querySelectorAll(".tabs button").forEach((b) =>
-      b.classList.toggle("active", b.dataset.a === "kind:" + k),
-    );
-  }
-  change(type);
-  function add(p) {
-    $("#parts").insertAdjacentHTML(
-      "beforeend",
-      '<div class="pair"><input aria-label="拆分方式" required placeholder="方式" value="' +
-        esc(p?.method || "") +
-        '"><input aria-label="拆分金额" required inputmode="decimal" placeholder="金额" value="' +
-        (p ? amount(p.fen) : "") +
-        '">' +
-        icon("remove", "x", "移除拆分") +
-        "</div>",
-    );
-  }
-  part.forEach(add);
-  f.onclick = (e) => {
-    let b = e.target.closest("button");
-    if (!b?.dataset.a) return;
-    let [a, v] = b.dataset.a.split(":");
-    if (a === "kind") {
-      change(v);
-      f.elements.namedItem("item").value = "";
-    }
-    if (["item", "method"].includes(a)) f.elements.namedItem(a).value = v;
-    if (a === "part") add();
-    if (a === "remove") b.parentNode.remove();
-  };
-  f.onsubmit = (e) => {
-    e.preventDefault();
-    run(async () => {
-      const v = Object.fromEntries(new FormData(f)),
-        sign = locked ? -1 : 1;
-      const split = Array.from(f.querySelectorAll("#parts .pair"), (el) => ({
-        method: el.children[0].value.trim(),
-        fen: sign * cents(el.children[1].value),
-      }));
-      let fen = cents(v.amount);
-      check(fen > 0, "金额要大于 0");
-      const entry = {
-        id: r?.id || crypto.randomUUID(),
-        type,
-        item: v.item.trim(),
-        date: v.date,
-        time: v.time,
-        note: v.note.trim(),
-        method: split.length
-          ? split.map((p) => p.method).join(" + ")
-          : v.method.trim(),
-        fen: sign * fen,
-        deleted: false,
-        parent: parent?.id || r?.parent || "",
-        stamp: Date.now(),
-        split,
-      };
-      await save({
-        records: r
-          ? book.records.map((x) => (x.id === r.id ? entry : x))
-          : [...book.records, entry],
-      });
-      date = v.date;
-      filter = "";
-      query = "";
-      finish("已保存");
-      if (e.submitter?.value === "more") editor(type);
-    });
-  };
 }
 const remaining = (r) =>
   r.fen + rows.filter((x) => x.parent === r.id).reduce((n, x) => n + x.fen, 0);
@@ -611,11 +708,19 @@ function detail(r) {
               )
             : "") +
           line("edit:" + r.id, "pencil", "编辑") +
+          (r.fen > 0
+            ? line("copy:" + r.id, "copy", "复制到今天") +
+              line("template:" + r.id, "calendar-days", "设为模板")
+            : "") +
           line("delete:" + r.id, "trash-2", "移到回收站")),
   );
 }
-async function save(change, snapshot = false) {
-  book = await commit({ started: today(), ...book, ...change }, snapshot);
+async function save(change, snapshot = false, reason = null) {
+  book = await commit(
+    { started: today(), ...book, ...change },
+    snapshot,
+    reason || (change.records ? "change" : "settings"),
+  );
   if (change.records && book.records.length === 1)
     navigator.storage
       ?.persist?.()
@@ -642,7 +747,8 @@ async function run(action) {
     busy = false;
   }
 }
-function previewBook(data) {
+function previewBook(data, settings = null) {
+  previewProfile = settings;
   validate(data);
   preview = data;
   const active = live(data);
@@ -656,14 +762,17 @@ function previewBook(data) {
       summary(totals(active)) +
       "<p>将替换现有的 " +
       rows.length +
-      " 笔账目，保留最近一次导入前的副本。只导入账目和回收站，不导入旧设置和模板。</p>" +
+      " 笔账目，保留最近一次导入前的副本。" +
+      (settings ? "同时恢复主题、模板与信箱。" : "仅替换账目和回收站。") +
+      "</p>" +
       btn("replace", "确认替换账本", "primary") +
       btn("close", "取消", "secondary"),
   );
 }
-function transfer(out) {
+function transfer(out, verify = false) {
+  verification = verify;
   modal(
-    out ? "加密备份" : "导入账本",
+    out ? "加密备份" : verify ? "验证备份（不写入）" : "导入账本",
     '<form id="transfer">' +
       (out
         ? "<p>包含所有账目和回收站。请记住密码，遗忘后无法找回。生成后请存到「文件」或 iCloud 云盘。</p>"
@@ -680,23 +789,29 @@ function transfer(out) {
     run(async () => {
       const pass = form.querySelector("[type=password]").value;
       if (out) {
-        const file = new File(
-          [await backup(book.records, pass)],
-          "小妍账本-" + today() + ".xybak",
-          { type: "application/octet-stream" },
+        const sealed = await backup(book.records, pass, profile);
+        const proof = await read(sealed, pass, true);
+        check(
+          JSON.stringify(proof.records) === JSON.stringify(book.records) &&
+            JSON.stringify(proof.profile) === JSON.stringify(profile),
+          "备份验证未通过",
         );
+        const file = new File([sealed], "小妍账本-" + today() + ".xybak", {
+          type: "application/octet-stream",
+        });
         if (!form.isConnected) return;
         const url = URL.createObjectURL(file);
         modal(
           "请保存备份",
-          '<p>文件已生成，还需下载或分享并保存。请在「文件」中确认能找到它。</p><a class="primary" download="' +
+          '<p>已逐笔验证。请下载或分享并保存。请在「文件」中确认能找到它。</p><a class="primary" download="' +
             file.name +
             '" href="' +
             url +
             '">下载加密备份</a>' +
             (navigator.canShare?.({ files: [file] })
               ? btn("share", "分享或存储到文件", "secondary")
-              : ""),
+              : "") +
+            btn("backed", "已确认文件保存成功", "secondary"),
         );
         dialog.addEventListener("close", () => URL.revokeObjectURL(url), {
           once: true,
@@ -706,7 +821,7 @@ function transfer(out) {
             navigator
               .share({ files: [file] })
               .catch(() => toast("未完成分享，请重试或下载"));
-        await save({ saved: today() });
+
         render();
       } else {
         const file = form.querySelector("[type=file]").files[0];
@@ -714,8 +829,18 @@ function transfer(out) {
           file.size <= 50 * 1024 * 1024,
           "文件超过 50 MB，请分批整理后再导入",
         );
-        let data = await read(await file.text(), pass);
-        if (form.isConnected) previewBook(data);
+        let data = await read(await file.text(), pass, true);
+        if (form.isConnected) {
+          if (verification)
+            return modal(
+              "文件可读取",
+              "<p>验证通过，共 " +
+                data.records.length +
+                " 笔（含回收站）。没有修改本机数据。</p>" +
+                summary(totals(live(data.records))),
+            );
+          previewBook(data.records, data.profile);
+        }
       }
     });
   };
@@ -726,20 +851,49 @@ async function action(key) {
     r = book.records.find((x) => x.id === v);
   if (
     book.hide &&
-    ["row", "export", "import", "undo", "daily", "trash"].includes(a)
+    [
+      "row",
+      "export",
+      "import",
+      "undo",
+      "daily",
+      "trash",
+      "applyBatch",
+      "smart",
+      "plans",
+      "snapshots",
+      "rollback",
+      "memory",
+      "verify",
+      "health",
+      "advanced",
+      "batch",
+      "upgrade",
+      "xlsx",
+      "png",
+    ].includes(a)
   )
     return toast("请先恢复金额显示");
+  if (a === "row" && page === 1 && batch && !dialog.open) {
+    if (selected.has(v)) selected.delete(v);
+    else selected.add(v);
+    results();
+    return;
+  }
   switch (a) {
     case "page":
       page = Number(v);
+      resetFilters();
       query = filter = "";
       scrollTo(0, 0);
       break;
     case "today":
+      resetFilters();
       date = today();
       break;
     case "prev":
     case "next": {
+      resetFilters();
       let d = dt(month() + "-01");
       d.setMonth(d.getMonth() + (a === "prev" ? -1 : 1));
       date = iso(d).startsWith(today().slice(0, 7)) ? today() : iso(d);
@@ -758,11 +912,15 @@ async function action(key) {
     case "set":
       check(validDate($("dialog input").value), "请选有效日期");
       date = $("dialog input").value;
+      resetFilters();
       break;
     case "day":
       date = v;
       break;
     case "filter":
+      if (page !== 1) resetFilters();
+      selected.clear();
+      limit = 60;
       page = 1;
       filter = v;
       break;
@@ -789,45 +947,29 @@ async function action(key) {
       return finish(a === "delete" ? "已移入回收站" : "已恢复");
     case "trash":
       return modal("回收站", dated(book.records.filter((x) => x.deleted)));
-    case "theme":
-      await save({ mint: !book.mint });
-      break;
     case "hide":
       await save({ hide: !book.hide });
       break;
-    case "letter":
-      return modal(
-        "写给小妍",
-        '<img class="letter" alt="" src="./momo.webp"><p>小妍，今天也辛苦啦。</p><p>账可以一笔一笔慢慢算，喜欢你这件事，我一直都很确定。</p>',
-      );
-    case "daily": {
-      const day = rows.filter((x) => x.date === date),
-        sums = new Map();
-      for (const r of day)
-        for (const p of r.split.length ? r.split : [r])
-          sums.set(
-            p.method,
-            (sums.get(p.method) || 0) + (r.type === "expense" ? -1 : 1) * p.fen,
-          );
-      return modal(
-        "日结 · " + date,
-        summary(totals(day)) +
-          "<h3>各方式净流入</h3>" +
-          ([...sums]
-            .map(
-              ([k, n]) =>
-                '<p class="spread">' + esc(k) + "<b>" + money(n) + "</b></p>",
-            )
-            .join("") || "<p>当天没有流水</p>"),
-      );
-    }
     case "export":
     case "import":
       return transfer(a === "export");
     case "replace":
       check(preview, "请重新选择文件");
+      check(
+        protectedBook() ||
+          (!previewProfile?.notes?.length &&
+            !previewProfile?.birthday &&
+            !previewProfile?.anniversary),
+        "含私人内容，请先在「我的」开启本机加密再导入",
+      );
       await save(
-        { records: preview, previous: book.revision > 0, saved: null },
+        {
+          records: preview,
+          ...(previewProfile ? { profile: previewProfile } : {}),
+          previous: book.revision > 0,
+          saved: null,
+          baseline: null,
+        },
         true,
       );
       date =
@@ -838,7 +980,7 @@ async function action(key) {
       page = 0;
       return finish("导入完成");
     case "undo":
-      return previewBook((await load("previous")).records);
+      return restore(await load("previous"));
     case "help":
       return modal(
         "添加到手机桌面",
@@ -857,10 +999,13 @@ async function action(key) {
       persisted = !!(await navigator.storage?.persist?.());
       return finish(persisted ? "已获得持久存储" : "系统未授予，请定期备份");
     case "update":
+      validate(book.records);
+      if (!book.locked && book.revision)
+        await save({ lastUpgrade: today() }, false, "beforeUpdate");
       waiting.postMessage("activate");
       return;
     default:
-      return;
+      return extra(a, v, r);
   }
   close();
   render();
@@ -871,6 +1016,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.type === "search") {
+    limit = 60;
+    selected.clear();
     query = e.target.value.trim();
     results();
   }
@@ -881,8 +1028,11 @@ dialog.oncancel = (e) => {
 };
 async function start() {
   book = await openLedger();
-  validate(book.records);
-  render();
+  if (book.locked) showUnlock();
+  else {
+    validate(book.records);
+    render();
+  }
   if ("serviceWorker" in navigator) {
     let reg = await navigator.serviceWorker.register("./sw.js");
     function update() {
@@ -893,10 +1043,20 @@ async function start() {
       }
     }
     update();
-    reg.onupdatefound = () => (reg.installing.onstatechange = update);
-    let initial = navigator.serviceWorker.controller;
+    function watchInstall() {
+      const worker = reg.installing;
+      if (!worker) return;
+      worker.onstatechange = () => {
+        if (worker.state === "redundant")
+          toast("离线包未更新，请保留原数据，联网重开再试");
+        else update();
+      };
+    }
+    watchInstall();
+    reg.onupdatefound = watchInstall;
+
     navigator.serviceWorker.oncontrollerchange = () => {
-      if (initial && waiting && !dialog.open) location.reload();
+      if (waiting && !dialog.open) location.reload();
     };
     await navigator.serviceWorker.ready;
     ready = true;
@@ -912,7 +1072,14 @@ start().catch(() => {
 });
 
 function refreshDay() {
-  if (!book || dialog.open || busy || document.hidden || today() === lastDay)
+  if (
+    !book ||
+    book.locked ||
+    dialog.open ||
+    busy ||
+    document.hidden ||
+    today() === lastDay
+  )
     return;
   if (date === lastDay) {
     date = today();
@@ -926,6 +1093,8 @@ document.addEventListener("visibilitychange", async () => {
   if (document.hidden || !book || busy || dialog.open) return;
   try {
     let current = await load();
+    if (current.locked && !book.locked) return location.reload();
+    if (book.locked) return;
     if (current.revision !== book.revision) {
       validate(current.records);
       book = current;
@@ -935,3 +1104,745 @@ document.addEventListener("visibilitychange", async () => {
     toast("刷新失败，请保留网站数据并重新打开");
   }
 });
+function resetFilters() {
+  selected.clear();
+  criteria = {};
+  folded.clear();
+  limit = 60;
+  batch = false;
+  query = filter = "";
+}
+function formPage(title, body, submit, handler) {
+  modal(
+    title,
+    '<form id="sheet">' +
+      body +
+      '<button class="primary">' +
+      submit +
+      "</button></form>",
+  );
+  const form = $("#sheet");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    run(() => handler(Object.fromEntries(new FormData(form)), form));
+  };
+}
+function health() {
+  const base = new Map(book.baseline || []);
+  let changes = 0;
+  for (const r of book.records) {
+    if (base.get(r.id) !== r.stamp + ":" + r.deleted) changes++;
+    base.delete(r.id);
+  }
+  return (
+    (book.baseline ? "上次确认 " + book.saved : "未确认外部备份") +
+    " · " +
+    (changes + base.size) +
+    " 笔变动"
+  );
+}
+function restore(b) {
+  check(b?.revision || b?.records?.length || b?.initial, "还没有这份副本");
+  previewBook(b.records, b.profile);
+}
+async function preferences(patch, msg = "已更新") {
+  await save({ profile: checkedProfile({ ...profile, ...patch }) });
+  finish(msg);
+}
+function showUnlock() {
+  main.className = "";
+  main.innerHTML =
+    '<section class="unlock">' +
+    cat(7) +
+    "<h2>小妍账本</h2><p>输入本机密码打开账本</p><form>" +
+    field(
+      "本机密码",
+      "pass",
+      "",
+      "password",
+      'required autocomplete="current-password"',
+    ) +
+    '<button class="primary">解锁</button></form></section>';
+  $("nav").innerHTML = "";
+  $("main form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    run(async () => {
+      book = await unlock(f.elements.pass.value);
+      render();
+      lastActivity = Date.now();
+    });
+  };
+}
+let lastActivity = Date.now(),
+  backgroundAt = 0;
+function lockNow() {
+  document.documentElement.classList.add("shield");
+  lock();
+}
+function checkIdle() {
+  if (protectedBook() && Date.now() - (backgroundAt || lastActivity) >= 120000)
+    return lockNow();
+}
+for (const ev of ["pointerdown", "keydown", "input", "scroll"])
+  document.addEventListener(
+    ev,
+    () => {
+      checkIdle();
+      lastActivity = Date.now();
+    },
+    { capture: true, passive: true },
+  );
+setInterval(checkIdle, 10000);
+document.addEventListener("visibilitychange", () => {
+  if (!protectedBook()) return;
+  if (document.hidden) {
+    backgroundAt = Date.now();
+    document.documentElement.classList.add("shield");
+  } else if (Date.now() - (backgroundAt || lastActivity) >= 120000) lockNow();
+  else {
+    backgroundAt = 0;
+    lastActivity = Date.now();
+    document.documentElement.classList.remove("shield");
+  }
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && protectedBook()) lockNow();
+});
+function security() {
+  const secured = protectedBook();
+  formPage(
+    secured ? "更换本机密码" : "开启本机加密",
+    "<p>使用独立密码加密账本和已有快照，离开或闲置 2 分钟后锁定。请先保存外部加密备份。忘记本机密码无法解锁。</p>" +
+      btn("export", "先备份", "text") +
+      (secured ? field("当前密码", "old", "", "password", "required") : "") +
+      field(
+        "新密码（至少 8 位）",
+        "pass",
+        "",
+        "password",
+        'required minlength="8" autocomplete="new-password"',
+      ) +
+      field(
+        "再输入一次",
+        "confirm",
+        "",
+        "password",
+        'required autocomplete="new-password"',
+      ),
+    secured ? "更新密码" : "开启加密",
+    async (v) => {
+      check(v.pass === v.confirm, "两次输入不一致");
+      if (secured) await unlock(v.old);
+      book = await protect(book, v.pass);
+      lastActivity = Date.now();
+      finish("已加密本机账本");
+    },
+  );
+}
+async function download(blob, name) {
+  check(blob, "生成失败，试试缩小日期范围");
+  const url = URL.createObjectURL(blob);
+  modal(
+    "保存到文件",
+    (name.endsWith(".png") ? '<img src="' + url + '" alt="预览">' : "") +
+      '<p>导出文件未加密，请妥善保管。</p><a class="primary" download="' +
+      esc(name) +
+      '" href="' +
+      url +
+      '">下载 ' +
+      esc(name) +
+      "</a>",
+  );
+  dialog.addEventListener("close", () => URL.revokeObjectURL(url), {
+    once: true,
+  });
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    dialog.insertAdjacentHTML(
+      "beforeend",
+      btn("sendfile", "分享或存储到文件", "secondary"),
+    );
+    $("[data-a=sendfile]").onclick = () =>
+      navigator
+        .share({ files: [file] })
+        .catch(() => toast("未分享，可直接下载"));
+  }
+}
+function daily() {
+  const day = idx.days.get(date) || [],
+    sums = reconcile(day),
+    t = totals(day);
+  const diff = [];
+  formPage(
+    "日结 · " + date,
+    summary(t) +
+      "<h3>各方式净流入</h3><p>填入实际净增加，现金请先减去期初金额。减少时用负数。</p>" +
+      sums
+        .map(([k, n], i) =>
+          field(
+            k + " · 应有 " + money(n),
+            "n" + i,
+            "",
+            "text",
+            'required placeholder="实际净额"',
+          ),
+        )
+        .join("") +
+      '<div id="diff"></div>' +
+      btn("dailyImage", I.download + " 保存对账单", "text"),
+    "核对差额",
+    async (v) => {
+      check(sums.length, "当天还没有记录");
+      diff.length = 0;
+      $("#diff").innerHTML = sums
+        .map(([k, n], i) => {
+          const actual = cents(v["n" + i]),
+            d = actual - n;
+          diff.push([k + " 实际", actual], [k + " 差额", d]);
+          const hits = day
+            .filter((r) => Math.abs(r.fen) === Math.abs(d))
+            .map((r) => r.item);
+          return (
+            "<p>" +
+            esc(k) +
+            " · " +
+            (d
+              ? "差额 " +
+                money(d) +
+                "，请检查漏记或重复" +
+                (hits.length ? "。同额事项 " + esc(hits.join("、")) : "")
+              : "金额相符") +
+            "</p>"
+          );
+        })
+        .join("");
+      if (diff.every(([, v], i) => i % 2 === 0 || v === 0)) {
+        await save({ balanced: date });
+        celebrate(profile);
+        toast("各项金额相符");
+        render();
+      }
+    },
+  );
+  $("#sheet").oninput = () => {
+    diff.length = 0;
+    $("#diff").innerHTML = "";
+  };
+  $("[data-a=dailyImage]").onclick = () =>
+    run(async () =>
+      download(await card(day, date, money, diff), "日结-" + date + ".png"),
+    );
+}
+function plans() {
+  const upcoming = due(profile.plans, rows, today());
+  modal(
+    "模板与周期账目",
+    "<p>每月到期后点模板确认，才会入账。月底不足指定日时按最后一天提醒。</p>" +
+      profile.plans
+        .map(
+          (p, i) =>
+            '<div class="pair">' +
+            line(
+              "use:" + i,
+              "calendar-days",
+              esc(p.item),
+              money(p.fen) +
+                " · " +
+                (p.day ? "每月 " + p.day + " 日" : "常用") +
+                (upcoming.includes(p) ? " · 待记" : ""),
+            ) +
+            icon("drop:" + i, "trash-2", "删除模板") +
+            "</div>",
+        )
+        .join("") +
+      btn("newplan", "新建模板", "primary") +
+      "<p>也可以在一笔收入、支出或押金中选择「设为模板」。</p>",
+  );
+}
+function planForm(r) {
+  formPage(
+    "保存模板",
+    '<select name="type" aria-label="账目类型">' +
+      Object.entries(kinds)
+        .map(
+          ([k, v]) =>
+            '<option value="' +
+            k +
+            '" ' +
+            (r?.type === k ? "selected" : "") +
+            ">" +
+            v +
+            "</option>",
+        )
+        .join("") +
+      "</select>" +
+      field("事项", "item", r?.item, "text", "required") +
+      field(
+        "金额",
+        "amount",
+        r ? amount(r.fen) : "",
+        "text",
+        'required inputmode="decimal"',
+      ) +
+      field(
+        "收付方式（单一方式）",
+        "method",
+        r?.split.length ? "" : r?.method || "微信",
+        "text",
+        "required",
+      ) +
+      field(
+        "每月几号提醒（0 表示不提醒）",
+        "day",
+        0,
+        "number",
+        'min="0" max="31" required',
+      ),
+    "保存模板",
+    (v) =>
+      preferences({
+        plans: [
+          ...profile.plans,
+          {
+            id: crypto.randomUUID(),
+            day: +v.day,
+            item: v.item.trim(),
+            type: v.type,
+            method: v.method.trim(),
+            fen: cents(v.amount),
+          },
+        ],
+      }),
+  );
+}
+function smart() {
+  modal(
+    "一句话记账",
+    '<p>可以用键盘上的麦克风口述，或选一张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
+      I.upload +
+      ' 拍照或选择票据<input type="file" accept="image/*" id="photo"></label><p id="scanning"></p>' +
+      btn("parse", "拆成待确认账目", "primary"),
+  );
+  const el = $("#sentence"),
+    status = $("#scanning");
+  $("#photo").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    status.textContent = "正在本机识别，请稍等…";
+    try {
+      el.value = await scan(
+        file,
+        (n) => (status.textContent = "识别中 " + n + "%"),
+      );
+      status.textContent = el.value
+        ? "请删去无关行，核对金额、日期和方向。"
+        : "未识别到文字，请重新拍摄或手动输入。";
+    } catch {
+      status.textContent =
+        "无法识别，请检查图片和离线资源，或使用系统实况文本粘贴。";
+    }
+  };
+}
+function review() {
+  const options = (k) =>
+    Object.entries(kinds)
+      .map(
+        ([v, l]) =>
+          '<option value="' +
+          v +
+          '" ' +
+          (k === v ? "selected" : "") +
+          ">" +
+          l +
+          "</option>",
+      )
+      .join("");
+  formPage(
+    "逐笔核对",
+    "<p>请确认每笔方向、金额和日期。退押金请回原押金操作。</p>" +
+      drafts
+        .map(
+          (d, i) =>
+            '<section class="draft"><small>原文 · ' +
+            esc(d.line) +
+            "</small>" +
+            (d.unclear ? "<p>这行需要特别核对</p>" : "") +
+            '<div class="pair"><select name="k' +
+            i +
+            '" aria-label="方向">' +
+            options(d.type) +
+            "</select>" +
+            field(
+              "金额",
+              "n" + i,
+              d.amount,
+              "text",
+              'inputmode="decimal" required',
+            ) +
+            '</div><div class="pair">' +
+            field("事项", "i" + i, d.item, "text", "required") +
+            field("方式", "m" + i, d.method, "text", "required") +
+            "</div>" +
+            field("日期", "d" + i, d.date, "date", "required") +
+            btn("omit:" + i, "移除这行", "text") +
+            "</section>",
+        )
+        .join(""),
+    "确认保存 " + drafts.length + " 笔",
+    async (v) => {
+      const next = [...book.records];
+      let repeated = false;
+      drafts.forEach((d, i) => {
+        const entry = {
+          id: crypto.randomUUID(),
+          type: v["k" + i],
+          item: v["i" + i].trim(),
+          fen: cents(v["n" + i]),
+          date: v["d" + i],
+          time: new Date().toTimeString().slice(0, 5),
+          method: v["m" + i].trim(),
+          note: "",
+          parent: "",
+          split: [],
+          deleted: false,
+          stamp: Date.now(),
+        };
+        check(entry.fen > 0, "请输入正数金额");
+        if (duplicate(next, entry)) repeated = true;
+        next.push(entry);
+      });
+      if (repeated && !confirm("发现相同账目，仍要保存吗？")) return;
+      await save({ records: next });
+      date = next.at(-1).date;
+      page = 0;
+      drafts = [];
+      finish("已记好");
+      celebrate(profile);
+    },
+  );
+}
+function advanced() {
+  formPage(
+    "组合筛选",
+    '<p>不指定日期时按当前月份筛选，也可选全部月份。</p><label><input type="checkbox" name="all" ' +
+      (criteria.all ? "checked" : "") +
+      '> 全部月份</label><div class="pair">' +
+      field("开始", "from", criteria.from, "date") +
+      field("结束", "to", criteria.to, "date") +
+      '</div><div class="pair">' +
+      field("最低金额", "min", criteria.min ? amount(criteria.min) : "") +
+      field("最高金额", "max", criteria.max ? amount(criteria.max) : "") +
+      "</div>" +
+      field("收付方式", "method", criteria.method) +
+      btn("clear", "清空筛选", "text"),
+    "应用筛选",
+    (v) => {
+      check(!v.from || !v.to || v.from <= v.to, "开始日期不能晚于结束日期");
+      const min = v.min ? cents(v.min) : 0,
+        max = v.max ? cents(v.max) : 0;
+      check(min >= 0 && max >= 0 && (!max || min <= max), "请检查金额范围");
+      criteria = { ...v, min, max };
+      selected.clear();
+      limit = 60;
+      close();
+      render();
+    },
+  );
+}
+function applyBatch() {
+  check(selected.size, "请点选要修改的账目");
+  formPage(
+    "修改 " + selected.size + " 笔",
+    "<p>空白项保持原样，拆分账目不能批量改收付方式。</p>" +
+      field("事项", "item") +
+      field("收付方式", "method") +
+      field("备注", "note") +
+      field("日期", "date", "", "date"),
+    "确认修改",
+    async (v) => {
+      const fields = Object.fromEntries(
+        Object.entries(v).filter(([, s]) => s.trim()),
+      );
+      check(Object.keys(fields).length, "请填要修改的内容");
+      const records = book.records.map((r) => {
+        if (!selected.has(r.id)) return r;
+        check(!fields.method || !r.split.length, "请取消选中有拆分的账目");
+        return { ...r, ...fields, stamp: Date.now() };
+      });
+      await save({ records });
+      resetFilters();
+      finish("修改完成，可在历史快照撤销");
+    },
+  );
+}
+async function extra(a, v, r) {
+  switch (a) {
+    case "layout":
+      classic = !classic;
+      localStorage.setItem("xy12.layout", classic ? "11" : "12");
+      page = 0;
+      return finish("布局已切换");
+    case "moreday":
+      dayLimit += 50;
+      return render();
+    case "advanced":
+      return advanced();
+    case "more":
+      limit += 60;
+      return results();
+    case "clear":
+      resetFilters();
+      close();
+      return render();
+    case "batch":
+      batch = !batch;
+      selected.clear();
+      return render();
+    case "applyBatch":
+      return applyBatch();
+    case "fold":
+      if (folded.has(v)) folded.delete(v);
+      else folded.add(v);
+      return results();
+    case "copy":
+      return editor(r.type, null, null, {
+        ...r,
+        plan: undefined,
+        date: today(),
+      });
+    case "security":
+      return security();
+    case "lock":
+      return lockNow();
+    case "backed":
+      await save({
+        saved: today(),
+        baseline: book.records.map((r) => [r.id, r.stamp + ":" + r.deleted]),
+      });
+      return finish("已记录保存日期");
+    case "health":
+      validate(book.records);
+      return modal(
+        "备份检查",
+        "<p>" +
+          health() +
+          "</p><p>当前 " +
+          book.records.length +
+          " 笔记录通过校验。本机快照和账本共用存储空间，请另外保存文件。</p>" +
+          line("export", "download", "生成并验证备份") +
+          line(
+            "verify",
+            "shield-check",
+            "试读备份文件",
+            "检查密码与账目，不改原账",
+          ) +
+          line("icloud", "smartphone", "如何存到 iCloud 云盘"),
+      );
+    case "icloud":
+      return modal(
+        "存到 iCloud 云盘",
+        "<p>生成加密备份后点「分享或存储到文件」，选「存储到文件」和 iCloud 云盘，保存。没有分享按钮时先下载，在「文件」里移动。</p><p>也可在苹果「快捷指令」创建接收文件的共享表单，添加「存储文件」动作，选好云盘文件夹。每次仍需手动分享。使用现有免费空间即可。</p>" +
+          btn("export", "备份", "primary"),
+      );
+    case "verify":
+      return transfer(false, true);
+    case "snapshots": {
+      const days = await historyDays();
+      return modal(
+        "历史快照",
+        "<p>每个记账日保留最后一次账目变动。较短的保留期会在下次记账清理过期副本。</p>" +
+          tabs("keep", { 7: "7 天", 30: "30 天" }, String(book.keep || 30)) +
+          line("rollback", "rotate-ccw", "撤销上一次账目变动") +
+          line("upgrade", "book-heart", "恢复 11.0 升级前的账目") +
+          ((await load("beforeUpdate")).revision
+            ? line("prior", "book-heart", "最近一次手动更新前的账目")
+            : "") +
+          days.map((d) => line("snapshot:" + d, "clock-3", d)).join(""),
+      );
+    }
+    case "keep":
+      await save({ keep: +v });
+      return finish("已调整保留期");
+    case "snapshot":
+      return restore(await restoreDay(v));
+    case "rollback": {
+      const prev = await load("undo");
+      check(prev.revision || prev.initial, "没有可撤销的记录");
+      return previewBook(prev.records);
+    }
+    case "prior":
+      return restore(await load("beforeUpdate"));
+    case "upgrade":
+      return restore(await load("upgrade"));
+    case "build": {
+      check(!book.hide, "请先恢复金额显示");
+      validate(book.records);
+      if (
+        !confirm("切换兼容版本前请做好备份，且只保留一个账本窗口。确认继续？")
+      )
+        return;
+      await save({ lastUpgrade: today() }, false, "beforeUpdate");
+      await builds("switchBuild");
+      location.reload();
+      return;
+    }
+    case "changelog": {
+      const state = await builds("versions");
+      return modal(
+        "版本记录",
+        "<h3>12.0 · 小妍的手账</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+          line(
+            "layout",
+            "rotate-ccw",
+            classic ? "切回 12.0 手账" : "回退到 11.0 经典布局",
+            "保留当前数据与加密保护",
+          ) +
+          (state.previous
+            ? line(
+                "build",
+                "rotate-ccw",
+                state.latest ? "切回上一份兼容程序" : "回到最新程序",
+              )
+            : "") +
+          line("snapshots", "clock-3", "查看恢复选项"),
+      );
+    }
+    case "xlsx":
+      return download(
+        await excel(reportRows),
+        "小妍账本-" + reportLabel + ".xlsx",
+      );
+    case "png":
+      return download(
+        await card(reportRows, reportLabel, money),
+        reportLabel + ".png",
+      );
+    case "memory":
+      return download(
+        await card(
+          idx.months.get(today().slice(0, 7)) || [],
+          today().slice(0, 7),
+          money,
+          [],
+          true,
+        ),
+        "月度纪念卡.png",
+      );
+    case "daily":
+      return daily();
+    case "smart":
+      return smart();
+    case "parse":
+      drafts = parseLines($("#sentence").value, today(), shift(today(), -1));
+      check(drafts.length && drafts.length <= 50, "请输入 1 到 50 条记录");
+      return review();
+    case "omit": {
+      const values = Object.fromEntries(new FormData($("#sheet")));
+      drafts = drafts
+        .map((d, i) => ({
+          ...d,
+          item: values["i" + i],
+          method: values["m" + i],
+          type: values["k" + i],
+          date: values["d" + i],
+          amount: values["n" + i],
+        }))
+        .filter((d, i) => i !== +v);
+      return drafts.length ? review() : smart();
+    }
+    case "plans":
+      return plans();
+    case "use": {
+      const p = profile.plans[+v];
+      return editor(p.type, null, null, { ...p, plan: p.id });
+    }
+    case "drop":
+      if (confirm("移除模板？已有账目保留。"))
+        return preferences({ plans: profile.plans.filter((_, i) => i !== +v) });
+      return;
+    case "template":
+      return planForm(r);
+    case "newplan":
+      return planForm();
+    case "theme":
+      return studioViews().themePicker();
+    case "skin":
+      return preferences({ theme: +v });
+    case "weather":
+      return preferences({ weather: v });
+    case "studio":
+      return studioViews().studio();
+    case "looks":
+      return studioViews().looks();
+    case "pose":
+    case "avatar":
+      return preferences({ [a]: +v });
+    case "disable":
+      return preferences({ hideCat: !profile.hideCat });
+    case "quiet":
+      return preferences({ quiet: !profile.quiet });
+    case "letter":
+      letterIndex = 0;
+      return studioViews().mailbox();
+    case "another":
+      letterIndex++;
+      return studioViews().mailbox();
+    case "special":
+      return studioViews().personal();
+    case "forget":
+      if (confirm("从当前信箱移除这封信？"))
+        return preferences({ notes: profile.notes.filter((n, i) => i !== +v) });
+      return;
+  }
+}
+let swipe;
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    const row = e.target.closest('[data-a^="row:"]');
+    swipe =
+      !dialog.open && row && !batch && !book.hide
+        ? {
+            x: e.touches[0].clientX,
+            y: e.touches[0].clientY,
+            key: row.dataset.a,
+          }
+        : null;
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchend",
+  (e) => {
+    if (!swipe) return;
+    const t = e.changedTouches[0];
+    if (swipe.x - t.clientX > 60 && Math.abs(swipe.y - t.clientY) < 35) {
+      const id = swipe.key.slice(4);
+      modal(
+        "快捷操作",
+        line("edit:" + id, "pencil", "编辑") +
+          line("delete:" + id, "trash-2", "移到回收站"),
+      );
+    }
+    swipe = null;
+  },
+  { passive: true },
+);
+
+async function builds(action) {
+  if (!navigator.serviceWorker?.controller) return {};
+  return new Promise((resolve) => {
+    const port = new MessageChannel();
+    const timer = setTimeout(() => {
+      port.port1.close();
+      resolve({});
+    }, 1500);
+    port.port1.onmessage = (e) => {
+      clearTimeout(timer);
+      resolve(e.data);
+      port.port1.close();
+    };
+    navigator.serviceWorker.controller.postMessage(action, [port.port2]);
+  });
+}

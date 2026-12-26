@@ -11,6 +11,7 @@ export function cents(s) {
   );
 }
 export function validDate(s) {
+  if (typeof s !== "string") return false;
   return (
     /^\d{4}-\d\d-\d\d$/.test(s) &&
     Number.isFinite(Date.parse(s)) &&
@@ -114,7 +115,7 @@ function encode(bytes) {
     s += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(s);
 }
-async function derive(pass, salt, iterations) {
+export async function derive(pass, salt, iterations) {
   const key = await crypto.subtle.importKey(
     "raw",
     utf.encode(pass),
@@ -130,26 +131,32 @@ async function derive(pass, salt, iterations) {
     ["encrypt", "decrypt"],
   );
 }
-export async function backup(records, pass) {
+export async function backup(records, pass, profile) {
   check(pass.length >= 8, "密码至少 8 位，请妥善保管");
   const salt = crypto.getRandomValues(new Uint8Array(16)),
     iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
     await derive(pass, salt, 600000),
-    utf.encode(JSON.stringify({ version: 11, records: validate(records) })),
+    utf.encode(
+      JSON.stringify({
+        version: profile ? 12 : 11,
+        records: validate(records),
+        profile,
+      }),
+    ),
   );
   return JSON.stringify({
-    format: "XY11",
+    format: profile ? "XY12" : "XY11",
     salt: encode(salt),
     iv: encode(iv),
     data: encode(new Uint8Array(data)),
   });
 }
-export async function read(text, pass) {
+export async function read(text, pass, full = false) {
   let o = JSON.parse(text.replace(/^\uFEFF/, ""));
   const legacy = o.__encrypted === true;
-  if (legacy || ["XY10", "XY11"].includes(o.format)) {
+  if (legacy || ["XY10", "XY11", "XY12"].includes(o.format)) {
     try {
       let key = await derive(
         pass,
@@ -167,10 +174,10 @@ export async function read(text, pass) {
     }
   }
   check(
-    [3, 10, 11].includes(o.version) && Array.isArray(o.records),
-    "请选择小妍账本 9、10 或 11 的备份文件",
+    [3, 10, 11, 12].includes(o.version) && Array.isArray(o.records),
+    "请选择小妍账本 9 至 12 的备份文件",
   );
-  return validate(
+  const records = validate(
     o.version === 3
       ? [
           ...o.records.map((r) => old(r, false)),
@@ -178,41 +185,66 @@ export async function read(text, pass) {
         ]
       : o.records,
   );
+
+  const profile = o.version === 12 ? checkedProfile(o.profile) : null;
+  return full ? { records, profile } : records;
 }
-let db;
-export async function openLedger() {
-  db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open("xiaoyan-ledger", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("book");
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = req.onblocked = () =>
-      reject(Error("无法打开账本，请关闭其他页面再试"));
-  });
-  return load();
+export function checkedProfile(p) {
+  const {
+    plans = [],
+    birthday = "",
+    anniversary = "",
+    notes = [],
+    theme = 0,
+    pose = -1,
+    quiet = false,
+    weather = "auto",
+    avatar = 0,
+    hideCat = false,
+  } = p;
+  check([birthday, anniversary].every((s) => s === "" || validDate(s)));
+  check(
+    Array.isArray(plans) &&
+      plans.every(
+        (t) =>
+          Object.hasOwn(kinds, t.type) &&
+          Number.isSafeInteger(t.fen) &&
+          t.fen > 0 &&
+          Number.isInteger(t.day) &&
+          t.day >= 0 &&
+          t.day <= 31 &&
+          string(t.method) &&
+          string(t.item) &&
+          string(t.id),
+      ),
+  );
+  check(
+    Array.isArray(notes) &&
+      notes.every(
+        (n) => typeof n.text === "string" && (!n.date || validDate(n.date)),
+      ),
+  );
+  check(
+    [theme, pose, avatar].every(Number.isInteger) &&
+      theme >= 0 &&
+      theme < 6 &&
+      pose >= -1 &&
+      pose <= 9 &&
+      avatar >= 0 &&
+      avatar <= 9 &&
+      ["auto", "sun", "rain", "snow"].includes(weather),
+  );
+  return {
+    plans,
+    birthday,
+    anniversary,
+    notes,
+    theme,
+    pose,
+    quiet: !!quiet,
+    weather,
+    avatar,
+    hideCat: !!hideCat,
+  };
 }
-export function load(key = "current") {
-  return new Promise((resolve, reject) => {
-    const req = db.transaction("book").objectStore("book").get(key);
-    req.onsuccess = () => resolve(req.result ?? { records: [], revision: 0 });
-    req.onerror = () => reject(req.error);
-  });
-}
-export function commit(next, snapshot = false) {
-  validate(next.records);
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("book", "readwrite"),
-      s = tx.objectStore("book"),
-      req = s.get("current");
-    tx.onabort = () => reject(Error("保存失败，请检查设备空间并重试"));
-    req.onsuccess = () => {
-      if ((req.result?.revision ?? 0) !== next.revision) {
-        reject(Error("另一页面已更新账本，请重新打开后再试"));
-        tx.abort();
-        return;
-      }
-      if (snapshot && req.result) s.put(req.result, "previous");
-      s.put({ ...next, revision: next.revision + 1 }, "current");
-    };
-    tx.oncomplete = () => resolve({ ...next, revision: next.revision + 1 });
-  });
-}
+export { openLedger, load, commit } from "./storage.js";
