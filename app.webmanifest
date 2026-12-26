@@ -1,0 +1,19 @@
+{
+  "name": "小妍账本",
+  "short_name": "小妍账本",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff7f3",
+  "theme_color": "#fff7f3",
+  "icons": [
+    { "src": "192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "mask.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
