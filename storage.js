@@ -1,4 +1,4 @@
-import { derive, validate, check } from "./ledger.js";
+import { derive, validate, check, validPhoto } from "./ledger.js";
 let db, secret, salt;
 const utf = new TextEncoder();
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -70,7 +70,16 @@ async function encodeBook(value, key = secret, s = salt) {
     jobs.push(
       part(
         0,
-        group.map((r) => (r.photo ? { ...r, photo: null } : r)),
+        group.map((r) => {
+          if (!r.photo) return r;
+          return {
+            ...r,
+            photo: null,
+            ...(r.morePhotos
+              ? { morePhotos: r.morePhotos.map(() => null) }
+              : {}),
+          };
+        }),
         group[0],
         group,
       ),
@@ -80,7 +89,9 @@ async function encodeBook(value, key = secret, s = salt) {
   for (const [j, r] of records.entries())
     if (r.photo) {
       photos.push(j);
-      jobs.push(part(1, r.photo, r));
+      jobs.push(
+        part(1, r.morePhotos?.length ? [r.photo, ...r.morePhotos] : r.photo, r),
+      );
     }
   if (profile) {
     const copy = profile.gifts?.length ? { ...profile, gifts: [] } : profile;
@@ -101,7 +112,60 @@ function persist(tx, batch) {
   for (const [area, id, data] of batch.parts)
     tx.objectStore(area).put(data, id);
 }
-async function unpack(raw, key = secret, staged = null) {
+// Preview handles never cross a storage, export or mutation boundary.
+class PhotoRef {
+  constructor(token) {
+    this.token = token;
+  }
+  toJSON() {
+    throw Error("请先读取票据");
+  }
+}
+function validatePreview(rows) {
+  validate(
+    rows.map((r) =>
+      r.photo instanceof PhotoRef
+        ? { ...r, photo: undefined, morePhotos: undefined }
+        : r,
+    ),
+  );
+}
+export async function hydrate(rows) {
+  const pending = rows.filter((r) => r.photo instanceof PhotoRef);
+  for (let i = 0; i < pending.length; i += 12) {
+    const slice = pending
+        .slice(i, i + 12)
+        .filter((r) => r.photo instanceof PhotoRef),
+      ids = slice.map((r) => r.photo.token);
+    const pieces = await fetchParts("receipts", ids);
+    const decoded = await Promise.all(
+      pieces.map((piece) => unseal(piece, secret)),
+    );
+    for (const [j, r] of slice.entries()) {
+      const part = decoded[j];
+      check(part?.token === ids[j], "缺少票据，原账未改动，请检查备份");
+      assignPhoto(r, part.payload);
+    }
+  }
+}
+function assignPhoto(row, payload) {
+  const images = Array.isArray(payload) ? payload : [payload];
+  check(
+    images.length === 1 + (row.morePhotos?.length || 0) &&
+      images.length <= 4 &&
+      images.every(validPhoto),
+    "票据附件格式无效",
+  );
+  row.photo = images[0];
+  if (images.length > 1) row.morePhotos = images.slice(1);
+}
+async function unpack(
+  raw,
+  key = secret,
+  staged = null,
+  reuse = false,
+  lazy = false,
+) {
   if (raw?.layout !== 14) return legacy(raw, key);
   const { links, layout, ...payload } = raw;
   const head = await unseal(payload, key);
@@ -113,6 +177,7 @@ async function unpack(raw, key = secret, staged = null) {
   );
   const [pages, images, settings, gifts = []] = await Promise.all(
     refs.map(async (ids, i) => {
+      if (lazy && i === 1) return ids.map((id) => new PhotoRef(id));
       const data = staged
         ? ids.map((id) => staged.get(id))
         : await fetchParts(areas[i], ids);
@@ -126,9 +191,25 @@ async function unpack(raw, key = secret, staged = null) {
     }),
   );
   value.records = pages.flat();
+  check(photos.length === images.length);
   photos.forEach((pos, i) => {
-    value.records[pos].photo = images[i];
+    const row = value.records[pos];
+    check(row && row.photo === null, "票据索引异常");
+    if (lazy) row.photo = images[i];
+    else assignPhoto(row, images[i]);
   });
+  if (reuse) {
+    currentTokens = new Set(refs.flat());
+    pages.forEach((rows, i) =>
+      cache[0].set(rows[0], { rows, token: refs[0][i], key, area: 0 }),
+    );
+    photos.forEach((pos, i) =>
+      cache[1].set(value.records[pos], { token: refs[1][i], key, area: 1 }),
+    );
+    gifts.forEach((gift, i) =>
+      cache[3].set(gift, { token: refs[3][i], key, area: 3 }),
+    );
+  }
   if (settings.length) value.profile = settings[0];
   if (gifts.length) value.profile.gifts = gifts;
   return value;
@@ -188,9 +269,9 @@ function get(key) {
     req.onerror = () => reject(req.error);
   });
 }
-export async function openLedger() {
+export async function openLedger(lazy = false) {
   db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open("xiaoyan-ledger", 5);
+    const req = indexedDB.open("xiaoyan-ledger", 6);
     req.onupgradeneeded = () => {
       for (const area of areas)
         if (!req.result.objectStoreNames.contains(area))
@@ -215,9 +296,10 @@ export async function openLedger() {
     req.onerror = () => reject(Error("账本打开失败，请保留网站数据"));
   });
   const source = await get("current");
-  const b = (await unpack(source)) ?? empty();
+  const b = (await unpack(source, secret, null, true, lazy)) ?? empty();
   if (!b.locked) {
-    validate(b.records);
+    if (lazy) validatePreview(b.records);
+    else validate(b.records);
     if (b.revision && source.layout !== 14) return migrate(b);
   }
   return b;
@@ -225,12 +307,13 @@ export async function openLedger() {
 export async function load(key = "current") {
   return (await unpack(await get(key))) ?? empty();
 }
-export async function unlock(pass) {
+export async function unlock(pass, lazy = false) {
   const raw = await get("current");
   check(raw?.locked, "请刷新后重试");
   const key = await derive(pass, raw.salt, 600000),
-    b = await unpack(raw, key);
-  validate(b.records);
+    b = await unpack(raw, key, null, true, lazy);
+  if (lazy) validatePreview(b.records);
+  else validate(b.records);
   secret = key;
   salt = raw.salt;
   try {
@@ -385,6 +468,7 @@ function scheduleCleanup() {
   }, 4000);
 }
 export async function protect(book, pass) {
+  await hydrate(book.records);
   check(!book.migrationPending, "请先完成升级");
   check(pass.length >= 8, "至少输入 8 位密码");
   const s = random(16),

@@ -1,3 +1,4 @@
+import { spoken } from "./assistant.js";
 import { check, cents, kinds, validDate } from "./ledger.js";
 export function calculate(raw) {
   const expr = raw
@@ -24,26 +25,31 @@ export function parseLines(text, date, yesterday) {
     .map((s) => s.trim())
     .filter(Boolean);
   return lines.map((line) => {
+    const voice = spoken(line, date);
     const ds = line.match(/\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?/)?.[0];
     const d = ds
       ? ds
           .match(/\d+/g)
           .map((n) => n.padStart(2, "0"))
           .join("-")
-      : line.includes("昨天")
-        ? yesterday
-        : date;
-    const clean = line
+      : voice.date;
+    const clean = voice.clean
       .replace(ds || "", "")
       .replace(/\d{1,2}:\d{2}(:\d{2})?/g, "");
     const nums = [...clean.matchAll(/\d+(?:\.\d+)?/g)];
     const method =
       clean.match(/微信|支付宝|现金|银行转账|银行卡|其他/)?.[0] || "未标注";
+    const uncertain =
+      /退|负|[-−－]|冲正|[?]|角|毛|[零一二两三四五六七八九]分|转账(?!收)/.test(
+        clean.replace("银行转账", ""),
+      );
     const type = /暂收|押金|保证金/.test(clean)
       ? "deposit"
       : /花了?|支出|付款|采购|转出|买|支付(?!宝)|消费|扣款/.test(clean)
         ? "expense"
-        : "income";
+        : /收|入账|到账/.test(clean)
+          ? "income"
+          : "";
     const refund = type === "deposit" && /退/.test(clean);
     const item = clean
       .replace(method, "")
@@ -55,13 +61,16 @@ export function parseLines(text, date, yesterday) {
       .trim();
     return {
       line,
-      type,
+      type: uncertain ? "" : type,
       item: item || "其他",
-      date: validDate(d) ? d : date,
+      date: validDate(d) ? d : "",
       method,
-      amount: nums.length === 1 && !refund ? nums[0][0] : "",
+      amount: nums.length === 1 && !uncertain ? nums[0][0] : "",
       refund,
       unclear:
+        uncertain ||
+        !type ||
+        method === "未标注" ||
         nums.length !== 1 ||
         !item ||
         !validDate(d) ||
@@ -307,6 +316,7 @@ export async function recognize(
             .join("\n"),
           rotation: data.rotation,
           engine: "PP-OCRv4",
+          quality: data.quality,
         });
       };
       worker.postMessage({ image: bitmap, rotate }, [bitmap]);

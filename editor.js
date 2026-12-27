@@ -1,3 +1,4 @@
+import { hydrate } from "./storage.js";
 import { receipt } from "./receipt.js";
 import I from "./icons.js";
 import { check, cents, kinds } from "./ledger.js";
@@ -78,7 +79,7 @@ export function editEntry(
         esc(r ? r.time.slice(0, 5) : new Date().toTimeString().slice(0, 5)) +
         '"></label></div><label>备注<input name="note" placeholder="选填" value="' +
         esc(r?.note || "") +
-        '"></label><label>票据照片 · 压缩后保存到本机<input type="file" accept="image/*" name="receipt"></label>' +
+        '"></label><label>票据照片 · 一次可选 4 张，新选会替换整组<input multiple type="file" accept="image/*" name="receipt"></label>' +
         (editing && r.photo
           ? '<label>已有票据，选择新图可替换<select name="removePhoto"><option value="">保留</option><option value="yes">移除</option></select></label>'
           : "") +
@@ -131,12 +132,15 @@ export function editEntry(
     }
     part.forEach(add);
     syncMethod();
+    let chosen = false;
+    f.elements.namedItem("method").oninput = () => (chosen = true);
     f.onclick = (e) => {
       let b = e.target.closest("button");
       if (!b?.dataset.a) return;
       let [a, ...segments] = b.dataset.a.split(":");
       const v = segments.join(":");
-      if (a === "item" && !editing && !locked) {
+      if (a === "method") chosen = true;
+      if (a === "item" && !chosen && !editing && !locked) {
         const common = idx.popular.find((p) => p.type === type && p.item === v);
         if (common?.method)
           f.elements.namedItem("method").value = common.method;
@@ -166,14 +170,28 @@ export function editEntry(
         }));
         let fen = calculate(v.amount);
         check(fen > 0, "金额要大于 0");
-        const photo = v.receipt?.size
-          ? await receipt(v.receipt)
-          : editing && !v.removePhoto
-            ? r.photo
-            : undefined;
+        const files = [...f.elements.namedItem("receipt").files];
+        check(files.length <= 4, "每笔最多 4 张照片");
+        const images = [];
+        for (const file of files) images.push(await receipt(file));
+        if (files.length) await hydrate(rows);
+        if (
+          new Set(images).size !== images.length ||
+          images.some((x) =>
+            rows.some(
+              (o) =>
+                o.id !== r?.id && (o.photo === x || o.morePhotos?.includes(x)),
+            ),
+          )
+        )
+          if (!confirm("有相同票据照片，仍要保存吗？")) return;
+        if (!files.length && editing && !v.removePhoto && r.photo)
+          images.push(r.photo, ...(r.morePhotos || []));
+        const [photo, ...morePhotos] = images;
         if (!f.isConnected) return;
         const entry = {
           ...(photo ? { photo } : {}),
+          ...(morePhotos.length ? { morePhotos } : {}),
           id: r?.id || crypto.randomUUID(),
           plan: currentPlan,
           type,

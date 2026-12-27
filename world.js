@@ -2923,6 +2923,10 @@ s_ = [
 	"深夜",
 	"满一个月",
 	"星期二",
+	"星期三",
+	"跨年夜",
+	"新年零点",
+	"整月日结对平",
 	"想你了",
 	"有点累",
 	"不开心",
@@ -3233,16 +3237,20 @@ t0 = /*@__PURE__*/ rc({
 					style: A(B(u_)(n))
 				}, null, 4), Z(j(t), 1)], 8, t1)), 64))]),
 				h[10] ||= X("button", {
+					class: "secondary",
+					"data-a": "together"
+				}, "我们的小日子", -1),
+				h[11] ||= X("button", {
 					class: "text",
 					"data-a": "studio"
 				}, "陪伴勋章与装扮", -1),
-				h[11] ||= X("br", null, null, -1),
+				h[12] ||= X("br", null, null, -1),
 				X("button", {
 					class: "text",
 					onClick: h[4] ||= (e) => x("为什么给你做这个账本", e0)
 				}, " 为什么给你做这个账本 ♡ ")
 			], 64)) : n.value === "mood" ? (J(), Y(K, { key: 3 }, [
-				h[12] ||= X("h3", null, "小妍，今天过得怎么样？", -1),
+				h[13] ||= X("h3", null, "小妍，今天过得怎么样？", -1),
 				X("div", n1, [(J(), Y(K, null, U(u, (e, t) => X("button", { onClick: (e) => function(e) {
 					let t = l.value.filter((t) => t.when === u[e] && m(t, u[e])), n = t.find((e) => !c.value.includes(e.id)) || t.at(-1);
 					n ? C(n) : x(u[e], d[e], [
@@ -3254,14 +3262,14 @@ t0 = /*@__PURE__*/ rc({
 						9
 					][e]);
 				}(t) }, j(e), 9, r1)), 64))]),
-				h[13] ||= X("p", null, "心情只用来选信，不保存。", -1)
+				h[14] ||= X("p", null, "心情只用来选信，不保存。", -1)
 			], 64)) : n.value === "stars" ? (J(), Y(K, { key: 4 }, [
 				X("button", {
 					class: "jar",
 					onClick: te,
 					"aria-label": "摘一颗星"
 				}, "✧ ★ ✦"),
-				h[14] ||= X("p", null, "点一下，看看今天捞到了什么。", -1),
+				h[15] ||= X("p", null, "点一下，看看今天捞到了什么。", -1),
 				X("button", {
 					class: "secondary",
 					onClick: re
@@ -3282,33 +3290,33 @@ t0 = /*@__PURE__*/ rc({
 					"🐚",
 					"⭐"
 				][s.value]), 1)) : Q("v-if", !0)], 8, i1),
-				X("label", null, [h[15] ||= Z("窗外的风景", -1), os(X("select", { "onUpdate:modelValue": h[5] ||= (e) => o.value = e }, [(J(!0), Y(K, null, U(B(c_), (e, t) => (J(), Y("option", { value: t }, j(e), 9, o1))), 256))], 512), [[gg, o.value]])]),
-				X("label", null, [h[16] ||= Z("桌上摆件", -1), os(X("select", { "onUpdate:modelValue": h[6] ||= (e) => s.value = e }, [(J(), Y(K, null, U(y, (e, t) => X("option", { value: t }, j(e), 9, s1)), 64))], 512), [[gg, s.value]])]),
+				X("label", null, [h[16] ||= Z("窗外的风景", -1), os(X("select", { "onUpdate:modelValue": h[5] ||= (e) => o.value = e }, [(J(!0), Y(K, null, U(B(c_), (e, t) => (J(), Y("option", { value: t }, j(e), 9, o1))), 256))], 512), [[gg, o.value]])]),
+				X("label", null, [h[17] ||= Z("桌上摆件", -1), os(X("select", { "onUpdate:modelValue": h[6] ||= (e) => s.value = e }, [(J(), Y(K, null, U(y, (e, t) => X("option", { value: t }, j(e), 9, s1)), 64))], 512), [[gg, s.value]])]),
 				X("button", {
 					class: "primary",
 					onClick: k
 				}, "布置好啦"),
-				h[17] ||= X("button", {
+				h[18] ||= X("button", {
 					class: "text",
 					"data-a": "looks"
 				}, "给小猫换装", -1)
 			], 64)) : n.value === "letters" ? (J(), Y(K, { key: 6 }, [
-				h[18] ||= X("h3", null, "写给小妍", -1),
+				h[19] ||= X("h3", null, "写给小妍", -1),
 				(J(!0), Y(K, null, U(e.letters, (t, n) => (J(), Y("button", {
 					class: "secondary",
 					onClick: (r) => x("第 " + (e.letters.length - n) + " 封信", t)
 				}, " 拆开第 " + j(e.letters.length - n) + " 封信 ", 9, c1))), 256)),
-				h[19] ||= X("button", {
+				h[20] ||= X("button", {
 					class: "secondary",
 					"data-a": "letter"
 				}, "今天的小纸条", -1),
-				h[20] ||= X("button", {
+				h[21] ||= X("button", {
 					class: "text",
 					"data-a": "special"
 				}, "纪念日与私人信件", -1)
 			], 64)) : n.value === "album" ? (J(), Y(K, { key: 7 }, [
-				h[21] ||= X("h3", null, "时光放映机", -1),
-				h[22] ||= X("p", null, "只放回忆，不展示金额。", -1),
+				h[22] ||= X("h3", null, "时光放映机", -1),
+				h[23] ||= X("p", null, "只放回忆，不展示金额。", -1),
 				X("div", l1, [(J(!0), Y(K, null, U(e.months, (e) => (J(), Y("button", {
 					key: e,
 					onClick: (t) => function(e) {
@@ -3343,12 +3351,12 @@ t0 = /*@__PURE__*/ rc({
 					class: "secondary",
 					onClick: (t) => C(e)
 				}, j(e.title), 9, d1))), 256)),
-				h[23] ||= X("button", {
+				h[24] ||= X("button", {
 					"data-a": "yearbook",
 					class: "text"
 				}, "年度回忆册（含金额）", -1)
 			], 64)) : n.value === "gifts" ? (J(), Y(K, { key: 8 }, [
-				h[24] ||= X("h3", null, "礼物抽屉", -1),
+				h[25] ||= X("h3", null, "礼物抽屉", -1),
 				l.value.length ? Q("v-if", !0) : (J(), Y("p", f1, "这里等着第一份礼物。")),
 				(J(!0), Y(K, null, U(l.value, (e) => (J(), Y("div", {
 					class: "giftrow",
@@ -3374,7 +3382,7 @@ t0 = /*@__PURE__*/ rc({
 					class: "primary",
 					onClick: h[7] ||= (e) => b("receive")
 				}, " 收下礼物")) : (J(), Y("button", h1, "先开启本机加密")),
-				h[25] ||= X("a", {
+				h[26] ||= X("a", {
 					href: "./gift.html",
 					target: "_blank",
 					rel: "noopener",
@@ -3384,12 +3392,12 @@ t0 = /*@__PURE__*/ rc({
 				key: 9,
 				onSubmit: r_(ie, ["prevent"])
 			}, [
-				X("label", null, [h[26] ||= Z("选择 .xygift 礼物", -1), X("input", {
+				X("label", null, [h[27] ||= Z("选择 .xygift 礼物", -1), X("input", {
 					type: "file",
 					required: "",
 					onChange: h[8] ||= (e) => D.value = e.target.files?.[0]
 				}, null, 32)]),
-				X("label", null, [h[27] ||= Z("礼物密码", -1), os(X("input", {
+				X("label", null, [h[28] ||= Z("礼物密码", -1), os(X("input", {
 					required: "",
 					type: "password",
 					"onUpdate:modelValue": h[9] ||= (e) => O.value = e,
@@ -3593,22 +3601,19 @@ p0 = /*@__PURE__*/ rc({
 	}
 }),
 // ../src/Balance.vue?vue&type=script&setup=true&lang.ts
-m0 = { class: "balance" }, h0 = ["aria-label", "innerHTML"], g0 = { class: "balance-caption" }, _0 = ["data-sky"], ev = {
-	key: 1,
-	class: "kitty",
-	"data-a": "letter",
-	"aria-label": "给小妍的信"
-}, tv = ["aria-label"], nv = {
+m0 = { class: "balance" }, h0 = ["aria-label"], g0 = ["aria-label", "innerHTML"], _0 = { class: "balance-caption" }, ev = ["data-sky"], tv = ["aria-label"], nv = ["aria-label"], rv = {
 	key: 2,
 	class: "secretStar",
 	"aria-label": "摘星星",
 	"data-a": "world:stars"
-}, rv = { class: "stats" }, iv = ["data-a"], av = ["innerHTML"],
+}, iv = { class: "stats" }, av = ["data-a"], ov = ["innerHTML"],
 // ../src/Balance.vue
-ov = /*@__PURE__*/ rc({
+sv = /*@__PURE__*/ rc({
 	__name: "Balance",
 	props: {
 		hidden: { type: Boolean },
+		petName: {},
+		periodLabel: {},
 		net: {},
 		caption: {},
 		pose: {},
@@ -3625,45 +3630,54 @@ ov = /*@__PURE__*/ rc({
 			party14: e.occasion
 		}]) }, [
 			X("div", m0, [
-				X("div", null, [n[0] ||= Z(" 本月结余 ", -1), X("button", {
+				X("div", null, [X("button", {
+					class: "period15",
+					"data-a": "balance15",
+					"aria-label": e.periodLabel + "，切换日或月"
+				}, j(e.periodLabel) + " ⇄ ", 9, h0), X("button", {
 					"data-a": "hide",
 					"aria-label": e.hidden ? "显示金额" : "隐藏金额",
 					innerHTML: e.icons[e.hidden ? "eye-off" : "eye"]
-				}, null, 8, h0)]),
-				X("strong", { style: A({ fontSize: "clamp(17px," + Math.min(11, 64 / e.net.length) + "cqw,46px)" }) }, [n[1] ||= X("em", null, "¥", -1), Z(j(e.net), 1)], 4),
-				X("small", g0, j(e.caption), 1)
+				}, null, 8, g0)]),
+				X("strong", { style: A({ fontSize: "clamp(17px," + Math.min(11, 64 / e.net.length) + "cqw,46px)" }) }, [n[0] ||= X("em", null, "¥", -1), Z(j(e.net), 1)], 4),
+				X("small", _0, j(e.caption), 1)
 			]),
 			e.pose >= 0 && e.weather !== "sun" ? (J(), Y("div", {
 				key: 0,
 				class: "weather14",
 				"data-sky": e.weather,
 				"aria-hidden": "true"
-			}, null, 8, _0)) : Q("v-if", !0),
-			e.pose >= 0 ? (J(), Y("button", ev, [X("span", {
+			}, null, 8, ev)) : Q("v-if", !0),
+			e.pose >= 0 ? (J(), Y("button", {
+				key: 1,
+				class: "kitty",
+				"data-a": "letter",
+				"aria-label": e.petName + " · 给小妍的信"
+			}, [X("span", {
 				class: "cat",
 				role: "img",
 				"aria-label": B(l_)[e.pose],
 				style: A(B(u_)(e.pose))
-			}, null, 12, tv)])) : Q("v-if", !0),
-			e.night && e.pose >= 0 ? (J(), Y("button", nv, " ✦ ")) : Q("v-if", !0),
-			X("div", rv, [(J(!0), Y(K, null, U(e.stats, (t) => (J(), Y("button", {
+			}, null, 12, nv)], 8, tv)) : Q("v-if", !0),
+			e.night && e.pose >= 0 ? (J(), Y("button", rv, " ✦ ")) : Q("v-if", !0),
+			X("div", iv, [(J(!0), Y(K, null, U(e.stats, (t) => (J(), Y("button", {
 				key: t.key,
 				class: me(t.key),
 				"data-a": "filter:" + t.key
-			}, [X("span", null, [X("i", { innerHTML: e.icons[t.icon] }, null, 8, av), Z(j(t.title), 1)]), X("b", null, j(t.value), 1)], 10, iv))), 128))])
+			}, [X("span", null, [X("i", { innerHTML: e.icons[t.icon] }, null, 8, ov), Z(j(t.title), 1)]), X("b", null, j(t.value), 1)], 10, av))), 128))])
 		], 2));
 	}
 });
 // ../src/main.ts
-function sv(e, t) {
+function cv(e, t) {
 	let n = o_(t0, t);
 	return n.mount(e), () => n.unmount();
 }
-function cv(e, t) {
+function lv(e, t) {
 	o_(p0, t).mount(e);
 }
-function lv(e, t) {
-	let n = o_(ov, t);
+function uv(e, t) {
+	let n = o_(sv, t);
 	return n.mount(e), () => n.unmount();
 }
-export { lv as mountBalance, cv as mountMaker, sv as mountWorld };
+export { uv as mountBalance, lv as mountMaker, cv as mountWorld };

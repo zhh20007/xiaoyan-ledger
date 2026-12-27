@@ -1,3 +1,4 @@
+import { trace } from "./assistant.js";
 import { $, today, esc, btn, line, field, tabs } from "./ui.js";
 import { check, cents, kinds, totals } from "./ledger.js";
 import { excel, reconcile, due } from "./tools.js";
@@ -45,6 +46,39 @@ export function desk({
 }) {
   let closes = profile.closes;
   const month = date.slice(0, 7);
+  function clues(day, c) {
+    if (!c || c.stale || balanced(c)) return "";
+    const hits = trace(day, c.lines);
+    return (
+      '<section class="trace15"><h3>差额线索</h3><small>仅供排查，修改后请重新核对日结。</small>' +
+      hits
+        .map(
+          ({ r, to, next, other, label, gap }) =>
+            "<p><b>" +
+            label +
+            "</b><br>" +
+            esc(r.time + " " + r.item + " · " + r.method) +
+            " " +
+            money(r.fen) +
+            (to
+              ? " → " + esc(to) + "，两边差额均归零"
+              : next
+                ? " → " + money(next) + "，本渠道差额归零"
+                : " · 渠道差额 " + money(gap)) +
+            "</p>" +
+            btn("row:" + r.id, "查看原账", "text") +
+            (other
+              ? btn("row:" + other.id, "另一笔 · " + esc(other.item), "text")
+              : "") +
+            (to || next ? btn("fix15:" + r.id, "预览修改", "secondary") : ""),
+        )
+        .join("") +
+      (hits.length
+        ? ""
+        : "<p>未找到明确候选，请核对期初、漏记与拆分收款。</p>") +
+      "</section>"
+    );
+  }
   function daily(d = date) {
     const day = idx.days.get(d) || [],
       prev = carry(closes, d, rows),
@@ -117,7 +151,9 @@ export function desk({
           .join("") +
         '<div id="extraMethods"></div>' +
         btn("addChannel", "＋ 核对未记入的渠道", "text") +
-        '<div id="diff" role="status"></div>' +
+        '<div id="diff" role="status">' +
+        clues(day, old) +
+        "</div>" +
         btn("dailyImage", "保存对账单", "text"),
       "核对并保存日结",
       async (v) => {
@@ -189,7 +225,8 @@ export function desk({
                 "</div>"
               : "<p>日结已对平</p>"
             : "<p>差额已保存，请复核。</p>" +
-              btn("deskAudit", "排查异常", "text"));
+              btn("deskAudit", "排查异常", "text") +
+              clues(day, c));
         if (balanced(c)) celebrate(profile);
         $("#diff").scrollIntoView({ block: "nearest" });
       },

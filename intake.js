@@ -1,3 +1,4 @@
+import { suggest } from "./assistant.js";
 import { receipt } from "./receipt.js";
 import { check, cents, kinds } from "./ledger.js";
 import { ticketDraft } from "./ticket.js";
@@ -67,6 +68,7 @@ export function createIntake({
         el.value = result.text;
         rotate.hidden = result.engine !== "PP-OCRv4";
         status.textContent =
+          (result.quality || "") +
           (result.engine === "Tesseract" ? "兼容模式 · " : "") +
           (result.text
             ? "请核对原文。每张照片只生成一笔，缺失信息请手填。"
@@ -106,7 +108,12 @@ export function createIntake({
             entries.push({
               ...draft,
               photo: image,
-              line: "第 " + (i + 1) + " 张 · " + draft.line,
+              line:
+                "第 " +
+                (i + 1) +
+                " 张 · " +
+                (result.quality || "") +
+                draft.line,
             });
           }
           drafts = entries;
@@ -158,7 +165,9 @@ export function createIntake({
         drafts
           .map(
             (d, i) =>
-              '<section class="draft">' +
+              '<section class="draft ' +
+              (d.unclear ? "check15" : "") +
+              '">' +
               (d.photo
                 ? '<details><summary>核对原票</summary><img loading="lazy" alt="票据" src="' +
                   esc(d.photo) +
@@ -167,11 +176,29 @@ export function createIntake({
               "<small>" +
               (d.receipt ? "票据 · " : "原文 · ") +
               esc(d.line) +
+              (d.learned ? " · 按过往同名账目推荐" : "") +
+              (d.photo &&
+              (current().records.some(
+                (r) => r.photo === d.photo || r.morePhotos?.includes(d.photo),
+              ) ||
+                drafts.slice(0, i).some((x) => x.photo === d.photo))
+                ? " · 已出现相同照片，请核对"
+                : "") +
               "</small>" +
               (d.refund
                 ? "<p>疑似退押金，请移除这行并从押金管理的原账退款。</p>"
                 : d.unclear
-                  ? "<p>这行需要特别核对</p>"
+                  ? "<p>请核对" +
+                    [
+                      !d.amount ? "金额" : "",
+                      !d.type ? "方向" : "",
+                      !d.date ? "日期" : "",
+                      d.method === "未标注" ? "收付方式" : "",
+                      d.item === "其他" ? "事项" : "",
+                    ]
+                      .filter(Boolean)
+                      .join("、") +
+                    "，确认后保存。</p>"
                   : "") +
               '<div class="pair"><select name="k' +
               i +
@@ -239,7 +266,9 @@ export function createIntake({
       case "parse":
         drafts = $("#sentence").dataset.receipt
           ? [ticketDraft($("#sentence").value)]
-          : parseLines($("#sentence").value, today(), shift(today(), -1));
+          : parseLines($("#sentence").value, today(), shift(today(), -1)).map(
+              (d) => suggest(d, current().records),
+            );
         if (single && drafts[0]?.receipt) {
           try {
             drafts[0].photo = await receipt(single);

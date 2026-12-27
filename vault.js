@@ -1,0 +1,262 @@
+import {
+  derive,
+  validate,
+  checkedProfile,
+  check,
+  ensureBackupFits,
+} from "./ledger.js";
+import { btn, esc, today } from "./ui.js";
+import { compare } from "./work.js";
+const random = (n) => crypto.getRandomValues(new Uint8Array(n));
+const utf = new TextEncoder();
+const digest = async (bytes) =>
+  Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (x) => x.toString(16).padStart(2, "0"),
+  ).join("");
+const bytes = (x) => utf.encode(JSON.stringify(x));
+async function seal(key, data) {
+  const iv = random(12);
+  return new Blob([
+    iv,
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data),
+  ]);
+}
+async function open(key, file) {
+  const a = new Uint8Array(await file.arrayBuffer());
+  try {
+    return new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: a.subarray(0, 12) },
+        key,
+        a.subarray(12),
+      ),
+    );
+  } catch {
+    throw Error("密码错误或文件损坏，请保留原件");
+  }
+}
+async function index(file, pass) {
+  check(file.size < 1048576, "索引过大");
+  const salt = await file.slice(0, 16).arrayBuffer(),
+    key = await derive(pass, salt, 600000);
+  const meta = JSON.parse(
+    new TextDecoder().decode(await open(key, file.slice(16))),
+  );
+  check(
+    meta.version === "XY15" &&
+      Array.isArray(meta.parts) &&
+      meta.parts.length <= 1024,
+    "索引无效",
+  );
+  return { salt, key, parts: meta.parts };
+}
+// Keep whole rows together so appending entries only replaces the last volume.
+function* groups(records, profile) {
+  let rows = [],
+    size = 0;
+  for (const r of records) {
+    const n = bytes(r).length;
+    if (rows.length && size + n > 4e6) {
+      yield { rows };
+      rows = [];
+      size = 0;
+    }
+    rows.push(r);
+    size += n;
+  }
+  if (rows.length) yield { rows };
+  const { gifts, ...preferences } = profile;
+  let batch = [];
+  size = 0;
+  for (const g of gifts) {
+    const n = bytes(g).length;
+    if (batch.length && size + n > 4e6) {
+      yield { gifts: batch };
+      batch = [];
+      size = 0;
+    }
+    batch.push(g);
+    size += n;
+  }
+  if (batch.length) yield { gifts: batch };
+  yield { preferences };
+}
+export async function pack(records, profile, pass, base) {
+  check(pass.length >= 8, "密码至少 8 位");
+  validate(records);
+  profile = checkedProfile(profile);
+  ensureBackupFits(records, profile, true);
+  const salt = random(16),
+    prior = base
+      ? await index(base, pass)
+      : { salt, key: await derive(pass, salt, 600000), parts: [] };
+  const parts = [],
+    files = [];
+  const known = new Map(prior.parts.map((p) => [p.hash, p]));
+  for (const group of groups(records, profile)) {
+    const data = bytes(group);
+    for (let i = 0; i < data.length; i += 5e6) {
+      const piece = data.subarray(i, i + 5e6),
+        hash = await digest(piece);
+      let ref = known.get(hash);
+      if (!ref) {
+        const blob = await seal(prior.key, piece);
+        check(
+          (await digest(await open(prior.key, blob))) === hash,
+          "分卷回读失败",
+        );
+        ref = { hash, id: crypto.randomUUID() };
+        files.push(new File([blob], ref.id + ".xypart"));
+        known.set(hash, ref);
+      }
+      parts.push({ ...ref, end: i + 5e6 >= data.length });
+    }
+  }
+  const name = today() + "-" + crypto.randomUUID().slice(0, 8) + ".xyindex";
+  const manifest = new File(
+    [prior.salt, await seal(prior.key, bytes({ version: "XY15", parts }))],
+    name,
+  );
+  check(
+    JSON.stringify((await index(manifest, pass)).parts) ===
+      JSON.stringify(parts),
+    "索引回读失败",
+  );
+  return [manifest, ...files];
+}
+export async function unpack(files, pass) {
+  const indices = files.filter((f) => f.name.endsWith(".xyindex"));
+  check(indices.length === 1, "请只选一个索引及其全部分卷");
+  const { key, parts } = await index(indices[0], pass);
+  const map = new Map(files.map((f) => [f.name, f]));
+  let records = [],
+    gifts = [],
+    profile,
+    total = 0,
+    group = [];
+  for (const p of parts) {
+    const file = map.get(p.id + ".xypart");
+    check(file && file.size <= 5000028, "缺少或损坏分卷 " + p.id + ".xypart");
+    const data = await open(key, file);
+    check((await digest(data)) === p.hash, "分卷不匹配");
+    total += data.length;
+    check(total < 140e6, "文件过大");
+    group.push(data);
+    if (!p.end) continue;
+    const value = JSON.parse(await new Blob(group).text());
+    group = [];
+    if (value.rows) for (const row of value.rows) records.push(row);
+    else if (value.gifts) gifts.push(...value.gifts);
+    else profile = value.preferences;
+  }
+  check(!group.length && profile, "备份不完整");
+  validate(records);
+  profile = checkedProfile({ ...profile, gifts });
+  ensureBackupFits(records, profile, true);
+  return { records, profile };
+}
+export const countPhotos = (records) =>
+  records.reduce(
+    (n, r) => n + (r.photo ? 1 : 0) + (r.morePhotos?.length || 0),
+    0,
+  );
+export function differences(book, profile, data) {
+  const diff = compare(book.records, data.records);
+  const fields = Object.keys(profile).filter(
+    (k) => JSON.stringify(profile[k]) !== JSON.stringify(data.profile?.[k]),
+  );
+  return {
+    same: !diff.length && !fields.length,
+    text:
+      "与本机相比，流水差异 " +
+      diff.length +
+      " 笔，设置及私人数据差异 " +
+      fields.length +
+      " 项。含 " +
+      countPhotos(data.records) +
+      " 张票据，" +
+      Object.keys(data.profile?.closes || {}).length +
+      " 天日结。",
+  };
+}
+export function vault(
+  { book, profile, modal, formPage, previewBook, save, finish },
+  mode,
+) {
+  const out = mode === "pack";
+  formPage(
+    out ? "加密分卷备份" : "分卷试恢复",
+    out
+      ? '<p>首次留空，保存全部文件。增量时选择上次的索引，沿用密码，保留所有旧分卷。新索引需要与新旧分卷放在同一文件夹，不能单独恢复。请勿改名。</p><label>上次索引（可选）<input name="base" type="file" accept=".xyindex"></label>'
+      : '<p>选择一个索引和全部相关分卷。先在内存中还原并检查，确认替换前不会改动账本。</p><input name="bundle" type="file" multiple required>',
+    out ? "生成并检查" : "试恢复并比对",
+    async (v, f) => {
+      if (out) {
+        const files = await pack(
+          book.records,
+          profile,
+          v.password,
+          v.base.size ? v.base : null,
+        );
+        if (!f.isConnected) return;
+        const links = files.map((file) => URL.createObjectURL(file));
+        modal(
+          "保存 " + files.length + " 个文件",
+          "<p>已回读新生成的文件。请逐个下载，保存后用「分卷试恢复」确认完整性。" +
+            (v.base.size ? "已复用未变动的旧分卷，请保留旧文件。" : "") +
+            "</p>" +
+            files
+              .map(
+                (file, i) =>
+                  '<a class="secondary" download="' +
+                  file.name +
+                  '" href="' +
+                  links[i] +
+                  '">' +
+                  (i
+                    ? "分卷 " +
+                      i +
+                      " · " +
+                      (file.size / 1048576).toFixed(2) +
+                      " MB"
+                    : "本次索引 " + esc(file.name)) +
+                  "</a>",
+              )
+              .join("") +
+            btn("unpack", "分卷试恢复", "primary"),
+        );
+        document
+          .querySelector("dialog")
+          .addEventListener(
+            "close",
+            () => links.forEach((l) => URL.revokeObjectURL(l)),
+            { once: true },
+          );
+      } else {
+        const data = await unpack([...f.elements.bundle.files], v.password);
+        if (!f.isConnected) return;
+        const diff = differences(book, profile, data);
+        if (diff.same) {
+          await save({
+            baselinePhotos: countPhotos(book.records),
+            verified: today(),
+            saved: today(),
+            unbacked: false,
+            baseline: book.records.map((r) => [
+              r.id,
+              r.stamp + ":" + r.deleted,
+            ]),
+          });
+          return finish("分卷试恢复通过，内容与本机一致");
+        }
+        previewBook(data.records, data.profile, true);
+      }
+    },
+  );
+  const f = document.querySelector("#sheet");
+  f.lastElementChild.insertAdjacentHTML(
+    "beforebegin",
+    '<label>备份密码<input type="password" name="password" autocomplete="off" minlength="8" required></label>',
+  );
+}

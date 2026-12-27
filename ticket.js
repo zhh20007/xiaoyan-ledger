@@ -120,8 +120,13 @@ export function ticketDraft(raw) {
       ),
     );
   const amount = reversal ? "" : value;
-  const income = /收款成功|微信收款|已到账|收款金额|收到转账/.test(text);
-  const expense = travel || /实付|付款成功|支付成功|已支付|扣款成功/.test(text);
+  const income =
+    /收款成功|微信收款|已到账|收款金额|收到转账|转账已收款|转入成功/.test(text);
+  const expense =
+    travel ||
+    /实付|付款成功|支付成功|已支付|扣款成功|已转出|转账给|向对方转账/.test(
+      text,
+    );
   const type =
     reversal || !amount || income === !!expense
       ? ""
@@ -145,6 +150,10 @@ export function ticketDraft(raw) {
     item,
     method: text.match(/微信|支付宝|现金|银行转账|银行卡/)?.[0] || "未标注",
     refund,
-    unclear: !amount || !date || !type,
+    unclear:
+      !amount ||
+      !date ||
+      !type ||
+      !/微信|支付宝|现金|银行转账|银行卡/.test(text),
   };
 }

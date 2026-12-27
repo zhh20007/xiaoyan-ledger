@@ -209,6 +209,38 @@ self.onmessage = async ({ data: { image, rotate } }) => {
     const canvas = new OffscreenCanvas(48, 48),
       ctx = canvas.getContext("2d"),
       found = [];
+    let soft = 0,
+      corrected = 0;
+    // Correct uneven paper illumination only in low-contrast text crops.
+    function normalize() {
+      const frame = ctx.getImageData(0, 0, canvas.width, 48),
+        p = frame.data;
+      let edges = 0,
+        total = 0;
+      for (let i = 4; i < p.length; i += 4) {
+        edges += Math.abs(p[i] - p[i - 4]);
+        total += p[i];
+      }
+      if ((edges * 4) / p.length < 4) soft++;
+      if ((total * 4) / p.length > 185 || (total * 4) / p.length < 75) return;
+      const cols = [];
+      for (let x = 0; x < canvas.width; x++) {
+        let high = 0;
+        for (let y = 0; y < 48; y++)
+          high = Math.max(high, p[(y * canvas.width + x) * 4]);
+        cols.push(high);
+      }
+      if (Math.max(...cols) - Math.min(...cols) < 45) return;
+      for (let x = 0; x < canvas.width; x++) {
+        const scale =
+          246 / Math.max(135, ...cols.slice(Math.max(0, x - 12), x + 13));
+        for (let y = 0; y < 48; y++)
+          for (let c = 0; c < 3; c++)
+            p[(y * canvas.width + x) * 4 + c] *= scale;
+      }
+      ctx.putImageData(frame, 0, 0);
+      corrected++;
+    }
     async function readRegion({ x, y, w, h, theta }, padding = 1) {
       w *= padding;
       h *= padding;
@@ -219,6 +251,7 @@ self.onmessage = async ({ data: { image, rotate } }) => {
       ctx.scale(canvas.width / w, 48 / h);
       ctx.rotate(-theta);
       ctx.drawImage(img, -x, -y);
+      normalize();
       return decode(await run(model, canvas, false), chars);
     }
     for (const [i, region] of regions.entries()) {
@@ -249,7 +282,14 @@ self.onmessage = async ({ data: { image, rotate } }) => {
         });
     }
     await model.release();
-    self.postMessage({ lines: group(found), rotation });
+    self.postMessage({
+      lines: group(found),
+      rotation,
+      quality:
+        (soft > regions.length * 0.55 ? "图像可能模糊，请对照原图。" : "") +
+        (corrected ? "已校正局部阴影。" : "") +
+        (found.some((r) => r.score < 0.7) ? "部分文字置信度较低。" : ""),
+    });
   } catch (e) {
     self.postMessage({ error: e.message });
   } finally {

@@ -1,3 +1,5 @@
+import { hydrate } from "./storage.js";
+import { countPhotos } from "./vault.js";
 import { line, btn, esc, today } from "./ui.js";
 import { balanced, state, deposits, warnings } from "./work.js";
 import { due } from "./tools.js";
@@ -40,8 +42,10 @@ export function gallery(rows, page, modal, money) {
   async function draw(c) {
     if (!c.isConnected) return;
     const img = new Image();
-    img.src = subset[+c.dataset.thumb].photo;
     try {
+      const row = subset[+c.dataset.thumb];
+      await hydrate([row]);
+      img.src = row.photo;
       await img.decode();
       if (!c.isConnected) return;
       const scale = Math.min(c.width / img.width, c.height / img.height);
@@ -101,12 +105,7 @@ export function workday({ rows, profile, idx, date, summary, modal, totals }) {
       ) +
       line("deskDeposit", "hand-coins", "未退押金", holds.length + " 笔") +
       line("plans", "calendar-days", "周期模板", plans.length + " 项待记") +
-      line(
-        "gallery",
-        "receipt-text",
-        "票据仓库",
-        rows.filter((r) => r.photo).length + " 张",
-      ) +
+      line("gallery", "receipt-text", "票据仓库", countPhotos(rows) + " 张") +
       line("deskBills", "file-spreadsheet", "导入账单核对"),
   );
 }

@@ -1,7 +1,13 @@
 import { mountWorld } from "./world.js";
 import { occasion, dates, mood } from "./companion.js";
 import { balanced } from "./work.js";
-import { read, backup, check, checkedProfile } from "./ledger.js";
+import {
+  read,
+  backup,
+  check,
+  checkedProfile,
+  ensureBackupFits,
+} from "./ledger.js";
 import { protectedBook } from "./storage.js";
 import { today, btn, esc, field, $ } from "./ui.js";
 export function conditions(p, started, now = new Date()) {
@@ -15,6 +21,21 @@ export function conditions(p, started, now = new Date()) {
   if (now.getHours() >= 22 || now.getHours() < 5) list.push("深夜");
   if (Date.parse(d) - Date.parse(started) >= 30 * 86400000)
     list.push("满一个月");
+  if (now.getDay() === 3) list.push("星期三");
+  if (d.endsWith("12-31") && now.getHours() >= 20) list.push("跨年夜");
+  if (d.endsWith("01-01") && now.getHours() === 0) list.push("新年零点");
+  const counts = new Map();
+  for (const [date, c] of Object.entries(p.closes))
+    if (date <= d && balanced(c)) {
+      const m = date.slice(0, 7);
+      counts.set(m, (counts.get(m) || 0) + 1);
+      if (
+        counts.get(m) === new Date(+m.slice(0, 4), +m.slice(5), 0).getDate()
+      ) {
+        list.push("整月日结对平");
+        break;
+      }
+    }
   if (now.getDay() === 2) list.push("星期二");
   if (now.getHours() === 13 && now.getMinutes() === 14) list.push("13:14");
   if (returning) list.push("久别重逢");
@@ -122,6 +143,11 @@ export function partition({
     out ? "生成加密备份" : "核对分区",
     async (v, form) => {
       if (out) {
+        try {
+          ensureBackupFits(work ? book.records : [], checkedProfile(select(p)));
+        } catch {
+          throw Error("分区超过单文件容量，请改用数据保险箱的完整分卷备份");
+        }
         const data = await backup(
           work ? book.records : [],
           v.password,

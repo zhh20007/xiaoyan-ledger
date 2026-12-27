@@ -57,6 +57,15 @@ export function validate(rows) {
       );
       validatedPhoto.set(r, r.photo);
     }
+    if (r.morePhotos !== undefined)
+      check(
+        r.photo &&
+          Array.isArray(r.morePhotos) &&
+          r.morePhotos.length >= 1 &&
+          r.morePhotos.length <= 3 &&
+          r.morePhotos.every(validPhoto),
+        "附加票据格式无效",
+      );
     string(r.item);
     string(r.method);
     check(
@@ -121,7 +130,7 @@ const utf = new TextEncoder();
 const sizes = new WeakMap();
 // Entries are replaced on edits. Count encoded bytes once per immutable row,
 // including trash, to leave room for the encrypted envelope and base64.
-export function ensureBackupFits(records, profile) {
+export function ensureBackupFits(records, profile, volumes = false) {
   const gifts = profile?.gifts || [];
   let size =
     utf.encode(
@@ -140,8 +149,10 @@ export function ensureBackupFits(records, profile) {
     size += sizes.get(r);
   }
   check(
-    size < 39_300_000,
-    "将超出 50 MB 备份上限。请先备份，再整理不需要的票据或礼物。",
+    size < (volumes ? 128000000 : 39_300_000),
+    volumes
+      ? "已达分卷容量上限，请先备份，再整理附件"
+      : "将超出 50 MB 备份上限。请先备份，再整理不需要的票据或礼物。",
   );
 }
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -169,6 +180,13 @@ export async function derive(pass, salt, iterations) {
 }
 export async function backup(records, pass, profile, scope = "full") {
   check(pass.length >= 8, "密码至少 8 位，请妥善保管");
+  const modern =
+    profile &&
+    (profile.album?.length ||
+      profile.wishes?.length ||
+      (profile.petName && profile.petName !== "小猫") ||
+      Object.keys(profile.layouts || {}).length ||
+      records.some((r) => r.morePhotos));
   const salt = crypto.getRandomValues(new Uint8Array(16)),
     iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(
@@ -176,7 +194,7 @@ export async function backup(records, pass, profile, scope = "full") {
     await derive(pass, salt, 600000),
     utf.encode(
       JSON.stringify({
-        version: profile ? 14 : 11,
+        version: modern ? 15 : profile ? 14 : 11,
         scope,
         records: validate(records),
         profile,
@@ -184,7 +202,7 @@ export async function backup(records, pass, profile, scope = "full") {
     ),
   );
   return JSON.stringify({
-    format: profile ? "XY14" : "XY11",
+    format: modern ? "XY15" : profile ? "XY14" : "XY11",
     salt: encode(salt),
     iv: encode(iv),
     data: encode(new Uint8Array(data)),
@@ -192,9 +210,13 @@ export async function backup(records, pass, profile, scope = "full") {
 }
 export async function read(text, pass, full = false, scope = "full") {
   let o = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const sealed15 = o.format === "XY15";
   const sealed14 = o.format === "XY14";
   const legacy = o.__encrypted === true;
-  if (legacy || ["XY10", "XY11", "XY12", "XY13", "XY14"].includes(o.format)) {
+  if (
+    legacy ||
+    ["XY10", "XY11", "XY12", "XY13", "XY14", "XY15"].includes(o.format)
+  ) {
     try {
       let key = await derive(
         pass,
@@ -212,8 +234,12 @@ export async function read(text, pass, full = false, scope = "full") {
     }
   }
   check(
-    (o.version === 14 ? sealed14 && o.scope === scope : scope === "full") &&
-      [3, 10, 11, 12, 13, 14].includes(o.version) &&
+    (o.version === 15
+      ? sealed15 && o.scope === scope
+      : o.version === 14
+        ? sealed14 && o.scope === scope
+        : scope === "full") &&
+      [3, 10, 11, 12, 13, 14, 15].includes(o.version) &&
       Array.isArray(o.records),
     "文件用途不符，请检查是否选择了完整备份、分区备份或礼物",
   );
@@ -229,7 +255,54 @@ export async function read(text, pass, full = false, scope = "full") {
   const profile = o.version >= 12 ? checkedProfile(o.profile) : null;
   return full ? { records, profile } : records;
 }
+export function validPhoto(x) {
+  return (
+    typeof x === "string" &&
+    x.length <= 550000 &&
+    /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(x)
+  );
+}
 export function checkedProfile(p) {
+  const { petName = "小猫", wishes = [], album = [], layouts = {} } = p;
+  check(
+    typeof petName === "string" &&
+      petName.length <= 12 &&
+      Array.isArray(wishes) &&
+      wishes.length <= 100 &&
+      wishes.every(
+        (w) =>
+          typeof w.text === "string" &&
+          w.text.length <= 100 &&
+          typeof w.done === "boolean",
+      ) &&
+      Array.isArray(album) &&
+      album.length <= 24 &&
+      album.every(validPhoto),
+    "私人空间数据有误",
+  );
+  check(
+    layouts &&
+      typeof layouts === "object" &&
+      !Array.isArray(layouts) &&
+      Object.entries(layouts).every(
+        ([k, v]) =>
+          ["home", "work"].includes(k) &&
+          Array.isArray(v) &&
+          new Set(v).size === v.length &&
+          v.every((x) =>
+            [
+              "quick",
+              "launch",
+              "tasks14",
+              "quick13",
+              "backup13",
+              "paper",
+            ].includes(x),
+          ),
+      ),
+    "首页布局有误",
+  );
+
   const {
     gifts = [],
     opened = [],
@@ -354,6 +427,10 @@ export function checkedProfile(p) {
       ["auto", "sun", "rain", "snow"].includes(weather),
   );
   return {
+    petName,
+    wishes,
+    album,
+    layouts,
     gifts,
     opened,
     room,
