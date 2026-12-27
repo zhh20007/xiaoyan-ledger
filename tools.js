@@ -131,7 +131,7 @@ export function indexRows(rs) {
     popular: [...popular.values()].sort((a, b) => b.n - a.n),
   };
 }
-export async function scan(file, progress) {
+async function legacyScan(file, progress, signal) {
   check(file && file.size < 24000000, "请选择 24 MB 以内的票据图片");
   const img = new Image(),
     url = URL.createObjectURL(file);
@@ -160,6 +160,7 @@ export async function scan(file, progress) {
           progress(Math.round(m.progress * 100));
       },
     });
+    signal?.throwIfAborted();
     const { data } = await worker.recognize(canvas);
     return data.text.trim().replace(/([\u4e00-\u9fff]) +/g, "$1");
   } finally {
@@ -264,4 +265,68 @@ export async function excel(rows, table) {
   return new Blob([zipSync(files)], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
+}
+
+export async function recognize(
+  file,
+  progress = () => {},
+  rotate = null,
+  signal,
+) {
+  check(file && file.size < 24000000, "请选择 24 MB 以内的票据图片");
+  const img = new Image(),
+    url = URL.createObjectURL(file);
+  let worker, timer, bitmap, abort;
+  try {
+    img.src = url;
+    await img.decode();
+    signal?.throwIfAborted();
+    const canvas = document.createElement("canvas"),
+      scale = Math.min(1, 3000 / Math.max(img.width, img.height));
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    bitmap = await createImageBitmap(canvas);
+    canvas.width = canvas.height = 1;
+    signal?.throwIfAborted();
+    worker = new Worker(new URL("./ocr-worker.js", import.meta.url));
+    return await new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal?.addEventListener("abort", abort, { once: true });
+      timer = setTimeout(() => reject(Error("timeout")), 60000);
+      worker.onerror = () => reject(Error("worker"));
+      worker.onmessage = ({ data }) => {
+        if (data.error) return reject(Error(data.error));
+        if (data.progress != null) return progress(data.progress);
+        resolve({
+          text: data.lines
+            .map((row) => row.map((box) => box.text).join(" "))
+            .join("\n"),
+          rotation: data.rotation,
+          engine: "PP-OCRv4",
+        });
+      };
+      worker.postMessage({ image: bitmap, rotate }, [bitmap]);
+    });
+  } catch (e) {
+    signal?.throwIfAborted();
+    if (rotate || e.message === "dense" || e.message === "timeout") throw e;
+  } finally {
+    clearTimeout(timer);
+    worker?.terminate();
+    bitmap?.close();
+    if (abort) signal?.removeEventListener("abort", abort);
+    URL.revokeObjectURL(url);
+  }
+  return {
+    text: await legacyScan(file, progress, signal),
+    rotation: 0,
+    engine: "Tesseract",
+  };
+}
+export async function scan(file, progress) {
+  return (await recognize(file, progress)).text;
 }

@@ -72,9 +72,10 @@ import {
   duplicate,
   due,
   indexRows,
-  scan,
+  recognize,
   excel,
 } from "./tools.js";
+import { ticketDraft } from "./ticket.js";
 import { trends, card } from "./report.js";
 import {
   cat,
@@ -153,7 +154,9 @@ function toast(s) {
   clearTimeout(timer);
   timer = setTimeout(() => (el.textContent = ""), 3400);
 }
+let clearPhoto;
 function close() {
+  clearPhoto?.();
   document.body.append($("output"));
   dialog.close();
   dialog.innerHTML = "";
@@ -162,6 +165,7 @@ function close() {
   importingFile = false;
 }
 function modal(title, body) {
+  clearPhoto?.();
   document.body.append($("output"));
   dialog.innerHTML =
     "<header><h2>" +
@@ -1534,27 +1538,83 @@ function smart() {
     "一句话记账",
     '<p>可以用键盘上的麦克风口述，或选一张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
       I.upload +
-      ' 拍照或选择票据<input type="file" accept="image/*" id="photo"></label><p id="scanning"></p>' +
+      ' 拍照或选择票据<input type="file" accept="image/*" id="photo"></label><p id="scanning" role="status"></p><img hidden id="ticketPreview" alt="票据原图"><button hidden type="button" id="turnPhoto">顺时针转 90° 重识别</button><button hidden type="button" id="resetPhoto">返回文字输入</button>' +
       btn("parse", "拆成待确认账目", "primary"),
   );
   const el = $("#sentence"),
     status = $("#scanning");
-  $("#photo").onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+  const parse = $("[data-a=parse]"),
+    photo = $("#photo"),
+    rotate = $("#turnPhoto"),
+    reset = $("#resetPhoto"),
+    preview = $("#ticketPreview");
+  let file,
+    task,
+    url,
+    angle = 0,
+    typed = "";
+  clearPhoto = () => {
+    task?.abort();
+    if (url) URL.revokeObjectURL(url);
+    clearPhoto = null;
+  };
+  async function read(rotation) {
+    task?.abort();
+    task = new AbortController();
+    const { signal } = task;
+    el.value = "";
+    el.placeholder = "可对照照片修改识别文字";
+    el.dataset.receipt = "yes";
+    parse.textContent = "核对这张票据";
+    el.disabled = parse.disabled = rotate.disabled = true;
+    reset.hidden = false;
     status.textContent = "正在本机识别，请稍等…";
     try {
-      el.value = await scan(
+      const result = await recognize(
         file,
-        (n) => (status.textContent = "识别中 " + n + "%"),
+        (n) => {
+          if (!signal.aborted) status.textContent = "识别中 " + n + "%";
+        },
+        rotation,
+        signal,
       );
-      status.textContent = el.value
-        ? "请删去无关行，核对金额、日期和方向。"
-        : "未识别到文字，请重新拍摄或手动输入。";
-    } catch {
+      if (signal.aborted) return;
+      angle = result.rotation;
+      el.value = result.text;
+      rotate.hidden = result.engine !== "PP-OCRv4";
       status.textContent =
-        "无法识别，请检查图片和离线资源，或使用系统实况文本粘贴。";
+        (result.engine === "Tesseract" ? "兼容模式 · " : "") +
+        (result.text
+          ? "请核对原文。每张照片只生成一笔，缺失信息请手填。"
+          : "未识别到文字，请旋转、重拍或手填。");
+    } catch (e) {
+      if (signal.aborted) return;
+      status.textContent =
+        file.size >= 24000000
+          ? "请选择 24 MB 以内的票据图片"
+          : "无法识别，请裁剪至单张票据、重拍或手动输入。";
+    } finally {
+      if (!signal.aborted)
+        el.disabled = parse.disabled = rotate.disabled = false;
     }
+  }
+  photo.onchange = () => {
+    const chosen = photo.files[0];
+    if (!chosen) return;
+    if (!file) typed = el.value;
+    file = chosen;
+    photo.value = "";
+    if (url) URL.revokeObjectURL(url);
+    preview.hidden = file.size >= 24000000;
+    if (!preview.hidden) preview.src = url = URL.createObjectURL(file);
+    angle = 0;
+    rotate.hidden = true;
+    read(null);
+  };
+  rotate.onclick = () => read((angle + 90) % 360);
+  reset.onclick = () => {
+    smart();
+    $("#sentence").value = typed;
   };
 }
 function review() {
@@ -1577,7 +1637,8 @@ function review() {
       drafts
         .map(
           (d, i) =>
-            '<section class="draft"><small>原文 · ' +
+            '<section class="draft"><small>' +
+            (d.receipt ? "票据 · " : "原文 · ") +
             esc(d.line) +
             "</small>" +
             (d.refund
@@ -1587,7 +1648,10 @@ function review() {
                 : "") +
             '<div class="pair"><select name="k' +
             i +
-            '" aria-label="方向">' +
+            '" aria-label="方向" required>' +
+            (d.type
+              ? ""
+              : '<option value="" selected disabled>请选择方向</option>') +
             options(d.type) +
             "</select>" +
             field(
@@ -1828,7 +1892,7 @@ async function extra(a, v, r) {
       const state = await builds("versions");
       return modal(
         "版本记录",
-        "<h3>13.0 · 小妍的工作手账</h3><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+        "<h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
           line(
             "layout",
             "rotate-ccw",
@@ -1873,7 +1937,9 @@ async function extra(a, v, r) {
     case "smart":
       return smart();
     case "parse":
-      drafts = parseLines($("#sentence").value, today(), shift(today(), -1));
+      drafts = $("#sentence").dataset.receipt
+        ? [ticketDraft($("#sentence").value)]
+        : parseLines($("#sentence").value, today(), shift(today(), -1));
       check(drafts.length && drafts.length <= 50, "请输入 1 到 50 条记录");
       return review();
     case "omit": {
