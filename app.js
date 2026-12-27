@@ -105,6 +105,7 @@ let idx,
   drafts = [],
   letterIndex = 0,
   previewProfile,
+  importingFile = false,
   verification = false,
   dayLimit = 50;
 import I from "./icons.js";
@@ -158,6 +159,7 @@ function close() {
   dialog.innerHTML = "";
   preview = null;
   previewProfile = null;
+  importingFile = false;
 }
 function modal(title, body) {
   document.body.append($("output"));
@@ -449,7 +451,7 @@ function results() {
         r.method.includes(criteria.method) ||
         r.split.some((p) => p.method.includes(criteria.method))) &&
       (!criteria.min || Math.abs(r.fen) >= criteria.min) &&
-      (!criteria.max || Math.abs(r.fen) <= criteria.max) &&
+      (criteria.max == null || Math.abs(r.fen) <= criteria.max) &&
       [r.item, r.method, r.note, (r.fen / 100).toFixed(2)].some((s) =>
         s.includes(query),
       ),
@@ -636,7 +638,12 @@ function mine() {
       book.records.length - rows.length + " 笔",
     ) +
     "</section><section>" +
-    line("theme", "palette", "主题配色", themes[profile.theme]) +
+    line(
+      "theme",
+      "palette",
+      "主题配色",
+      profile.seasons ? "四季自动换装" : themes[profile.theme],
+    ) +
     line(
       "hide",
       book.hide ? "eye-off" : "eye",
@@ -791,8 +798,8 @@ function detail(r) {
           line("delete:" + r.id, "trash-2", "移到回收站")),
   );
 }
-async function save(change, snapshot = false, reason = null) {
-  if (change.records && !snapshot) {
+async function save(change, replacing = false, reason = null) {
+  if (change.records && !replacing) {
     const closes = invalidate(profile.closes, book.records, change.records);
     if (closes !== profile.closes) change.profile = { ...profile, closes };
   }
@@ -802,7 +809,7 @@ async function save(change, snapshot = false, reason = null) {
   }
   book = await commit(
     { started: today(), ...book, ...change },
-    snapshot,
+    replacing && importingFile,
     reason || (change.records ? "change" : "settings"),
   );
   if (change.records && book.records.length === 1)
@@ -831,7 +838,8 @@ async function run(action) {
     busy = false;
   }
 }
-function previewBook(data, settings = null) {
+function previewBook(data, settings = null, fromFile = false) {
+  importingFile = fromFile;
   previewProfile = settings;
   validate(data);
   preview = data;
@@ -889,7 +897,9 @@ function previewBook(data, settings = null) {
       " 张票据。</p>" +
       "<p>将替换现有的 " +
       rows.length +
-      " 笔账目，保留最近一次导入前的副本。" +
+      (fromFile
+        ? " 笔账目，保留本次导入前的副本。"
+        : " 笔账目。可在历史快照中撤销本次恢复。") +
       (settings
         ? "同时恢复主题、模板与信箱。"
         : "仅恢复账目和回收站，清空现有日结。") +
@@ -972,7 +982,7 @@ function transfer(out, verify = false) {
                 " 笔（含回收站）。没有修改本机数据。</p>" +
                 summary(totals(live(data.records))),
             );
-          previewBook(data.records, data.profile);
+          previewBook(data.records, data.profile, true);
         }
       }
     });
@@ -1129,9 +1139,9 @@ async function action(key) {
           records: preview,
           profile: previewProfile || { ...profile, closes: {} },
           balanced: null,
-          previous: book.revision > 0,
-          saved: null,
-          baseline: null,
+          ...(importingFile
+            ? { previous: book.revision > 0, saved: null, baseline: null }
+            : {}),
         },
         true,
       );
@@ -1141,7 +1151,7 @@ async function action(key) {
           .sort()
           .at(-1) || today();
       page = 0;
-      return finish("导入完成");
+      return finish(importingFile ? "导入完成" : "恢复完成");
     case "undo":
       return restore(await load("previous"));
     case "help":
@@ -1570,7 +1580,11 @@ function review() {
             '<section class="draft"><small>原文 · ' +
             esc(d.line) +
             "</small>" +
-            (d.unclear ? "<p>这行需要特别核对</p>" : "") +
+            (d.refund
+              ? "<p>疑似退押金，请移除这行并从押金管理的原账退款。</p>"
+              : d.unclear
+                ? "<p>这行需要特别核对</p>"
+                : "") +
             '<div class="pair"><select name="k' +
             i +
             '" aria-label="方向">' +
@@ -1597,6 +1611,10 @@ function review() {
       const next = [...book.records];
       let repeated = false;
       drafts.forEach((d, i) => {
+        check(
+          !d.refund || v["k" + i] !== "deposit",
+          "退押金请从原押金操作，不能作为新增暂收保存",
+        );
         const entry = {
           id: crypto.randomUUID(),
           type: v["k" + i],
@@ -1635,7 +1653,11 @@ function advanced() {
       field("结束", "to", criteria.to, "date") +
       '</div><div class="pair">' +
       field("最低金额", "min", criteria.min ? amount(criteria.min) : "") +
-      field("最高金额", "max", criteria.max ? amount(criteria.max) : "") +
+      field(
+        "最高金额",
+        "max",
+        criteria.max != null ? amount(criteria.max) : "",
+      ) +
       "</div>" +
       field("收付方式", "method", criteria.method) +
       btn("clear", "清空筛选", "text"),
@@ -1643,8 +1665,8 @@ function advanced() {
     (v) => {
       check(!v.from || !v.to || v.from <= v.to, "开始日期不能晚于结束日期");
       const min = v.min ? cents(v.min) : 0,
-        max = v.max ? cents(v.max) : 0;
-      check(min >= 0 && max >= 0 && (!max || min <= max), "请检查金额范围");
+        max = v.max ? cents(v.max) : null;
+      check(min >= 0 && (max == null || min <= max), "请检查金额范围");
       criteria = { ...v, min, max };
       selected.clear();
       limit = 60;

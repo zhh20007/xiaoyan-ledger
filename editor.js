@@ -60,8 +60,12 @@ export function editEntry(
         (r ? amount(r.fen) : parent ? amount(limit) : "") +
         '"></label><label>事项<input required name="item" maxlength="100" placeholder="选择或输入事项" value="' +
         esc(r?.item || parent?.item || "") +
-        '"></label><div class="chips" id="items"></div><label>收付方式<input name="method" required maxlength="60" value="' +
-        esc(r?.method || parent?.method || methods[0]) +
+        '"></label><div class="chips" id="items"></div><label>收付方式<input name="method" placeholder="请选择实际渠道" required maxlength="60" value="' +
+        esc(
+          part.length || parent?.split.length
+            ? ""
+            : r?.method || parent?.method || methods[0],
+        ) +
         '"></label><div class="chips">' +
         methods.map((m) => btn("method:" + m, m)).join("") +
         "</div><details " +
@@ -104,6 +108,15 @@ export function editEntry(
     }
     change(type);
     keypad(f);
+    function syncMethod() {
+      const splitMode = !!$("#parts .pair");
+      const method = f.elements.namedItem("method");
+      method.required = !splitMode;
+      method.disabled = splitMode;
+      method.placeholder = splitMode ? "按下方拆分渠道入账" : "请选择实际渠道";
+      for (const button of f.querySelectorAll('[data-a^="method:"]'))
+        button.disabled = splitMode;
+    }
     function add(p) {
       $("#parts").insertAdjacentHTML(
         "beforeend",
@@ -117,6 +130,7 @@ export function editEntry(
       );
     }
     part.forEach(add);
+    syncMethod();
     f.onclick = (e) => {
       let b = e.target.closest("button");
       if (!b?.dataset.a) return;
@@ -139,6 +153,7 @@ export function editEntry(
       }
       if (a === "part") add();
       if (a === "remove") b.parentNode.remove();
+      if (a === "remove" || a === "part") syncMethod();
     };
     f.onsubmit = (e) => {
       e.preventDefault();

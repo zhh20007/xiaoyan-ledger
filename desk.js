@@ -55,7 +55,15 @@ export function desk({
       if (!sums.has(l.method)) sums.set(l.method, 0);
     const opening =
       old && !old.stale ? old.opening : (prev?.fen ?? old?.opening ?? 0);
-    let diff = [];
+    const exportLines = (c) => [
+      ["现金期初", c.opening],
+      ...c.lines.flatMap(({ method, actual, expected }) => [
+        [method + " 应有", expected],
+        [method + " 实际", actual],
+        [method + " 差额", actual - expected],
+      ]),
+    ];
+    let diff = old && !old.stale ? exportLines(old) : [];
     formPage(
       "日结 · " + d,
       summary(totals(day)) +
@@ -142,16 +150,11 @@ export function desk({
         render();
         if (!$("#diff")) return;
         $("#sheet [data-a=deskHistory]").textContent = "日结历史 · " + state(c);
-        diff = [["现金期初", initial]];
+        diff = exportLines(c);
         $("#diff").innerHTML =
           lines
             .map(({ method, actual, expected }) => {
               const delta = actual - expected;
-              diff.push(
-                [method + " 应有", expected],
-                [method + " 实际", actual],
-                [method + " 差额", delta],
-              );
               const hits = day.filter((r) =>
                 (r.split.length ? r.split : [r]).some(
                   (p) =>
@@ -226,6 +229,7 @@ export function desk({
       $("#diff").innerHTML = "";
     };
     $("[data-a=dailyImage]").onclick = async () => {
+      if (!diff.length) return toast("请先核对并保存日结，再导出对账单");
       try {
         await download(await card(day, d, money, diff), "日结-" + d + ".png");
       } catch {

@@ -44,6 +44,7 @@ export function parseLines(text, date, yesterday) {
       : /花了?|支出|付款|采购|转出|买|支付(?!宝)|消费|扣款/.test(clean)
         ? "expense"
         : "income";
+    const refund = type === "deposit" && /退/.test(clean);
     const item = clean
       .replace(method, "")
       .replace(/[\d.¥￥元块钱\s:：]/g, "")
@@ -58,7 +59,8 @@ export function parseLines(text, date, yesterday) {
       item: item || "其他",
       date: validDate(d) ? d : date,
       method,
-      amount: nums.length === 1 ? nums[0][0] : "",
+      amount: nums.length === 1 && !refund ? nums[0][0] : "",
+      refund,
       unclear:
         nums.length !== 1 ||
         !item ||

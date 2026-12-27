@@ -119,7 +119,8 @@ export function matchBills(table, method, rows) {
     if (
       !["收入", "支出"].includes(direction) ||
       /退|关闭|失败|撤销|待|处理中|未付款|取消|未支付|未完成/.test(status) ||
-      /退款|退还/.test(item)
+      /退款|退还|退回|退费/.test(item) ||
+      /退/.test(get(/^交易(类型|分类)$/))
     ) {
       reason("退款、非收支或未完成，请另核对");
       continue;
@@ -128,7 +129,7 @@ export function matchBills(table, method, rows) {
     if (/^\d{5}(\.\d+)?$/.test(raw))
       value = new Date(Math.round((+raw - 25569) * 86400) * 1000).toISOString();
     const parts = value.match(
-      /^(\d{4})[/-](\d\d?)[/-](\d\d?)(?:[T ](\d\d?:\d\d))?/,
+      /^(\d{4})[/-](\d\d?)[/-](\d\d?)(?:[T ](\d\d?:\d\d)(?::[0-5]\d(?:\.\d+)?)?Z?)?$/,
     );
     const date = parts
       ?.slice(1, 4)
@@ -136,7 +137,11 @@ export function matchBills(table, method, rows) {
       .join("-");
     let fen;
     try {
-      fen = cents(get(/^金额/).replace(/[¥￥,\s元]/g, ""));
+      const rawMoney = get(/^金额/)
+        .replace(/^[¥￥]\s*/, "")
+        .replace(/\s*元$/, "");
+      if (/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(rawMoney))
+        fen = cents(rawMoney.replaceAll(",", ""));
     } catch {}
     if (
       !validDate(date) ||
