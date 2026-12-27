@@ -19,7 +19,38 @@ export const lock = () => {
   secret = null;
   location.reload();
 };
+// Keep immutable image bytes in separate buffers so editing one entry doesn't re-encode
+// every receipt. Both the reference and image belong to the same transaction.
+const imageCache = new WeakMap();
 async function pack(value, key = secret, s = salt) {
+  if (!value.records.some((r) => r.photo)) return seal(value, key, s);
+  const images = [],
+    records = [];
+  for (const r of value.records) {
+    if (!r.photo) {
+      records.push(r);
+      continue;
+    }
+    let image = imageCache.get(r);
+    if (!image || image.key !== key || image.source !== r.photo) {
+      const token = crypto.randomUUID(),
+        iv = random(12);
+      const bytes = key
+        ? await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv, additionalData: utf.encode(token) },
+            key,
+            utf.encode(r.photo),
+          )
+        : utf.encode(r.photo).buffer;
+      image = { key, source: r.photo, token, bytes, iv };
+      imageCache.set(r, image);
+    }
+    records.push({ ...r, photo: { token: image.token, index: images.length } });
+    images.push({ bytes: image.bytes, iv: image.iv });
+  }
+  return { ...(await seal({ ...value, records }, key, s)), images };
+}
+async function seal(value, key, s) {
   if (!key) return value;
   const iv = random(12);
   const data = await crypto.subtle.encrypt(
@@ -30,6 +61,35 @@ async function pack(value, key = secret, s = salt) {
   return { iv, data, salt: s, revision: value.revision, locked: true };
 }
 async function unpack(raw, key = secret) {
+  if (!raw?.images) return unseal(raw, key);
+  const { images, ...payload } = raw;
+  const value = await unseal(payload, key);
+  if (value.locked) return value;
+  for (const r of value.records) {
+    if (!r.photo) continue;
+    const { token, index } = r.photo;
+    const { bytes, iv } = images[index];
+    const source = new TextDecoder().decode(
+      payload.locked
+        ? await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv, additionalData: utf.encode(token) },
+            key,
+            bytes,
+          )
+        : bytes,
+    );
+    r.photo = source;
+    imageCache.set(r, {
+      key: payload.locked ? key : null,
+      token,
+      source,
+      bytes,
+      iv,
+    });
+  }
+  return value;
+}
+async function unseal(raw, key) {
   if (!raw?.locked) return raw;
   if (!key) return { locked: true };
   try {
@@ -54,10 +114,11 @@ function get(key) {
 }
 export async function openLedger() {
   db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open("xiaoyan-ledger", 2);
+    const req = indexedDB.open("xiaoyan-ledger", 3);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains("book"))
         req.result.createObjectStore("book");
+      if (req.result.objectStoreNames.contains("history")) return;
       const history = req.result.createObjectStore("history", {
         keyPath: "day",
       });
@@ -146,9 +207,11 @@ export async function commit(next, snapshot = false, reason = "change") {
     if (snapshot && before) s.put(before, "previous");
     if (reason === "upgrade" && before) s.put(before, "upgrade");
     if (reason === "beforeUpdate" && before) s.put(before, "beforeUpdate");
-    if (reason === "change" || reason === "upgrade") {
-      if (before) s.put(before, "undo");
-      else s.put({ ...empty(), initial: true }, "undo");
+    if (reason === "change" || reason === "upgrade" || reason === "closing") {
+      if (reason !== "closing") {
+        if (before) s.put(before, "undo");
+        else s.put({ ...empty(), initial: true }, "undo");
+      }
       const date = day(),
         cutoff = new Date(Date.parse(date) - ((next.keep || 30) - 1) * 86400000)
           .toISOString()

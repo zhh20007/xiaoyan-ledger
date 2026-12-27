@@ -1,3 +1,4 @@
+import { balanced } from "./work.js";
 export const themes = [
   "奶油蜜桃",
   "草莓牛奶",
@@ -121,18 +122,30 @@ const last = [
   "不管今天剩下多少事，我都站在你这边。",
 ];
 export function note(p, s, i) {
-  const letters = p.notes.filter((n) => !n.date || n.date <= s).reverse();
+  const letters = p.notes
+    .filter(
+      (n) =>
+        (!n.date || n.date <= s) &&
+        (!n.when ||
+          (n.when === "holiday" && occasion(p, s)) ||
+          (n.when === "close" && balanced(p.closes?.[s]))),
+    )
+    .reverse();
   if (i < letters.length) return letters[i].text;
   const day = Math.floor(Date.parse(s) / 86400000) + i - letters.length;
   return first[day % 12] + "\n" + last[Math.floor(day / 12) % 6];
 }
 export function decorate(p, s) {
   const body = document.body;
-  body.dataset.theme = p.theme;
+  const season = Math.floor((Number(s.slice(5, 7)) % 12) / 3);
+  body.dataset.season = p.seasons
+    ? ["winter", "spring", "summer", "autumn"][season]
+    : "";
+  body.dataset.theme = p.seasons ? [5, 1, 4, 0][season] : p.theme;
   body.classList.toggle("still", p.quiet);
   body.dataset.weather =
     p.weather === "auto"
-      ? ["sun", "sun", "rain", "snow", "rain", "snow"][p.theme]
+      ? ["sun", "sun", "rain", "snow", "rain", "snow"][body.dataset.theme]
       : p.weather;
   body.classList.toggle("holiday", !!occasion(p, s) && !p.hideCat);
   document.querySelector("meta[name=theme-color]").content = getComputedStyle(

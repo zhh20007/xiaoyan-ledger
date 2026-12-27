@@ -111,12 +111,14 @@ export function indexRows(rs) {
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(r);
     }
+    if (r.fen < 0) continue;
     const k = r.type + r.item;
     if (!popular.has(k))
       popular.set(k, {
         item: r.item,
         type: r.type,
         n: 0,
+        sample: r,
         method: r.split.length ? "" : r.method,
       });
     popular.get(k).n++;
@@ -163,7 +165,7 @@ export async function scan(file, progress) {
     await worker?.terminate();
   }
 }
-export async function excel(rows) {
+export async function excel(rows, table) {
   const { zipSync, strToU8 } = await import("./lib/zip.js");
   const xml = (s) =>
     String(s)
@@ -171,7 +173,7 @@ export async function excel(rows) {
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;");
-  const data = [
+  const data = table || [
     [
       "日期",
       "时间",

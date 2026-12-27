@@ -1,3 +1,5 @@
+import { desk } from "./desk.js";
+import { invalidate, balanced, compare } from "./work.js";
 import { companions } from "./studio.js";
 function studioViews() {
   return companions({
@@ -63,7 +65,7 @@ import {
   historyDays,
   restoreDay,
 } from "./storage.js";
-import { checkedProfile } from "./ledger.js";
+import { checkedProfile, ensureBackupFits } from "./ledger.js";
 import {
   calculate,
   parseLines,
@@ -72,7 +74,6 @@ import {
   indexRows,
   scan,
   excel,
-  reconcile,
 } from "./tools.js";
 import { trends, card } from "./report.js";
 import {
@@ -203,7 +204,8 @@ function list(rs) {
           esc(r.fen < 0 ? "退还 · " + r.item : r.item) +
           "<small>" +
           esc(
-            (r.time || "").slice(0, 5) +
+            (r.photo ? "附票 · " : "") +
+              (r.time || "").slice(0, 5) +
               " · " +
               r.method +
               (r.note ? " · " + r.note : ""),
@@ -274,7 +276,11 @@ function hero(t) {
       ? ""
       : btn(
           "letter",
-          cat(mood(profile, today(), new Date().getHours())),
+          cat(
+            profile.pose < 0 && balanced(profile.closes[today()])
+              ? 5
+              : mood(profile, today(), new Date().getHours()),
+          ),
           "kitty",
           "给小妍的信",
         )) +
@@ -322,7 +328,15 @@ function home() {
       ? ""
       : '<div class="hello">' +
         I.heart +
-        (occasion(profile, today()) || greeting(new Date().getHours())) +
+        (occasion(profile, today()) ||
+          (balanced(profile.closes[today()])
+            ? "今天已对平，辛苦啦"
+            : profile.care &&
+                ((idx.days.get(today())?.length || 0) >= 20 ||
+                  new Date().getHours() >= 22 ||
+                  new Date().getHours() < 6)
+              ? "忙完这一笔，休息一下吧"
+              : greeting(new Date().getHours()))) +
         btn("letter", I.mail + " 拆信", "text") +
         "</div>") +
     hero(totals(m)) +
@@ -346,7 +360,41 @@ function home() {
         " 模板" +
         (due(profile.plans, rows, today()).length ? " · 待记" : ""),
     ) +
-    '</div></div><div class="paper">' +
+    "</div>" +
+    (book.hide
+      ? ""
+      : '<div class="workbar">' +
+        btn("deskDeposit", "押金管理") +
+        btn("deskAudit", "查错补记") +
+        btn("deskHistory", "日结历史") +
+        "</div>" +
+        (idx.popular.length
+          ? '<div class="quick13" aria-label="快捷记账">' +
+            idx.popular
+              .slice(0, 3)
+              .map(({ item, sample }, i) =>
+                btn(
+                  "deskQuick:" + i,
+                  "＋ " + esc(item) + " · " + money(sample.fen),
+                  "",
+                  "快速记" +
+                    kinds[sample.type] +
+                    " " +
+                    item +
+                    " " +
+                    money(sample.fen),
+                ),
+              )
+              .join("") +
+            "</div>"
+          : "") +
+        (book.records.length
+          ? btn("health", I["shield-check"] + esc(health()), "backup13")
+          : "") +
+        (Object.values(profile.closes).some((c) => !balanced(c))
+          ? btn("deskHistory", "有日结待复核或存在差额", "text")
+          : "")) +
+    '</div><div class="paper">' +
     heading(
       (date === today()
         ? "今天"
@@ -468,6 +516,23 @@ function report() {
         btn("png", I.download + " 存为图片") +
         "</div>") +
     "</section>" +
+    (book.hide
+      ? ""
+      : "<section>" +
+        line("deskReport:1", "calendar-days", "一键生成月报", month()) +
+        line(
+          "deskReports",
+          "file-spreadsheet",
+          "工作报表",
+          "交接、月报、渠道、押金与异常 · PDF / Excel",
+        ) +
+        line(
+          "deskBills",
+          "receipt-text",
+          "微信与支付宝账单核对",
+          "从 CSV 或 XLSX 查找漏记",
+        ) +
+        "</section>") +
     (book.hide || !rs.length ? "" : trends(rs, period, date, shift, money)) +
     "<section><h2>分类汇总</h2>" +
     (sorted
@@ -545,7 +610,13 @@ function mine() {
       "历史快照与撤销",
       "保留最近 " + (book.keep || 30) + " 天",
     ) +
-    line("health", "shield-check", "备份检查", health()) +
+    line("deskMove", "smartphone", "换手机助手") +
+    line(
+      "health",
+      "shield-check",
+      "备份检查",
+      book.hide ? "已隐藏" : health(),
+    ) +
     "</section>" +
     "<section>" +
     line(
@@ -556,7 +627,7 @@ function mine() {
         ? "已确认保存于 " + book.saved
         : "建议每周保存到 iCloud 云盘",
     ) +
-    line("import", "upload", "导入账本", "支持小妍账本 9 至 12") +
+    line("import", "upload", "导入账本", "支持小妍账本 9 至 13") +
     (book.previous ? line("undo", "rotate-ccw", "找回导入前的账本") : "") +
     line(
       "trash",
@@ -582,7 +653,7 @@ function mine() {
       ready ? "离线资源已就绪" : "离线资源尚未就绪",
     ) +
     (waiting ? line("update", "download", "安装新版本") : "") +
-    '</section><p class="center">小妍账本 · 12.0</p>'
+    '</section><p class="center">小妍账本 · 13.0</p>'
   );
 }
 function render() {
@@ -631,7 +702,7 @@ function render() {
   if (classic && page === 3)
     main.insertAdjacentHTML(
       "afterbegin",
-      btn("layout", "返回 12.0 手账界面", "secondary"),
+      btn("layout", "返回 13.0 手账界面", "secondary"),
     );
   if (
     page === 0 &&
@@ -697,6 +768,11 @@ function detail(r) {
       "<p>" +
       esc(r.note) +
       "</p>" +
+      (r.photo
+        ? '<details><summary>查看票据照片</summary><img alt="这笔账的票据" src="' +
+          esc(r.photo) +
+          '"></details>'
+        : "") +
       (r.deleted
         ? line("restore:" + r.id, "rotate-ccw", "恢复这笔账")
         : (left > 0
@@ -716,6 +792,14 @@ function detail(r) {
   );
 }
 async function save(change, snapshot = false, reason = null) {
+  if (change.records && !snapshot) {
+    const closes = invalidate(profile.closes, book.records, change.records);
+    if (closes !== profile.closes) change.profile = { ...profile, closes };
+  }
+  if (change.records || change.profile) {
+    change.unbacked = true;
+    ensureBackupFits(change.records || book.records, change.profile || profile);
+  }
   book = await commit(
     { started: today(), ...book, ...change },
     snapshot,
@@ -752,6 +836,25 @@ function previewBook(data, settings = null) {
   validate(data);
   preview = data;
   const active = live(data);
+  const delta = compare(book.records, data);
+  const describe = (r) =>
+    r
+      ? (r.deleted ? "回收站 " : "") +
+        r.date +
+        " " +
+        r.time +
+        " " +
+        kinds[r.type] +
+        " " +
+        r.item +
+        " " +
+        money(r.fen) +
+        " " +
+        r.method +
+        (r.photo ? " · 附票" : "")
+      : "无";
+  const counts = new Map();
+  for (const [k] of delta) counts.set(k, (counts.get(k) || 0) + 1);
   modal(
     "核对导入内容",
     "<p>有效账目 " +
@@ -760,10 +863,36 @@ function previewBook(data, settings = null) {
       (data.length - active.length) +
       " 笔。</p>" +
       summary(totals(active)) +
+      "<p>当前账本</p>" +
+      summary(totals(rows)) +
+      "<details><summary>按记录编号比较 · " +
+      ([...counts].map(([k, n]) => k + " " + n).join(" / ") || "无账目差异") +
+      "</summary>" +
+      delta
+        .slice(0, 100)
+        .map(
+          ([k, a, b]) =>
+            "<p>" +
+            k +
+            " · " +
+            esc(describe(a)) +
+            " → " +
+            esc(describe(b)) +
+            "</p>",
+        )
+        .join("") +
+      (delta.length > 100 ? "<p>仅展示前 100 项</p>" : "") +
+      "</details><p>将恢复 " +
+      Object.keys(settings?.closes || {}).length +
+      " 天日结，" +
+      data.filter((r) => r.photo).length +
+      " 张票据。</p>" +
       "<p>将替换现有的 " +
       rows.length +
       " 笔账目，保留最近一次导入前的副本。" +
-      (settings ? "同时恢复主题、模板与信箱。" : "仅替换账目和回收站。") +
+      (settings
+        ? "同时恢复主题、模板与信箱。"
+        : "仅恢复账目和回收站，清空现有日结。") +
       "</p>" +
       btn("replace", "确认替换账本", "primary") +
       btn("close", "取消", "secondary"),
@@ -775,7 +904,7 @@ function transfer(out, verify = false) {
     out ? "加密备份" : verify ? "验证备份（不写入）" : "导入账本",
     '<form id="transfer">' +
       (out
-        ? "<p>包含所有账目和回收站。请记住密码，遗忘后无法找回。生成后请存到「文件」或 iCloud 云盘。</p>"
+        ? "<p>包含所有账目、回收站、票据、日结、设置和信件。请记住密码，遗忘后无法找回。生成后请存到「文件」或 iCloud 云盘。</p>"
         : '<p>选择小妍账本的 .xybak 或 JSON 文件，文件只在本机读取。</p><input type="file" aria-label="选择备份" required>') +
       '<label>备份密码<input type="password" autocomplete="off" placeholder="' +
       (out ? "至少 8 位" : "未加密可留空") +
@@ -790,6 +919,10 @@ function transfer(out, verify = false) {
       const pass = form.querySelector("[type=password]").value;
       if (out) {
         const sealed = await backup(book.records, pass, profile);
+        check(
+          sealed.length <= 50 * 1024 * 1024,
+          "备份超过 50 MB，请先整理票据",
+        );
         const proof = await read(sealed, pass, true);
         check(
           JSON.stringify(proof.records) === JSON.stringify(book.records) &&
@@ -849,6 +982,35 @@ async function action(key) {
   let [a, ...rest] = key.split(":"),
     v = rest.join(":"),
     r = book.records.find((x) => x.id === v);
+  if (a.startsWith("desk") || a === "yearbook" || a === "daily") {
+    if (book.hide) return toast("请先恢复金额显示");
+    return desk({
+      date,
+      rows,
+      profile,
+      idx,
+      money,
+      summary,
+      formPage,
+      modal,
+      render,
+      toast,
+      save,
+      download,
+      editor,
+      preferences,
+      goDay(d) {
+        date = d;
+        page = 0;
+        resetFilters();
+        render();
+      },
+      review(entries) {
+        drafts = entries;
+        return review();
+      },
+    })(a, v);
+  }
   if (
     book.hide &&
     [
@@ -965,7 +1127,8 @@ async function action(key) {
       await save(
         {
           records: preview,
-          ...(previewProfile ? { profile: previewProfile } : {}),
+          profile: previewProfile || { ...profile, closes: {} },
+          balanced: null,
           previous: book.revision > 0,
           saved: null,
           baseline: null,
@@ -1129,8 +1292,10 @@ function formPage(title, body, submit, handler) {
 }
 function health() {
   const base = new Map(book.baseline || []);
-  let changes = 0;
+  let changes = 0,
+    added = 0;
   for (const r of book.records) {
+    if (!base.has(r.id)) added++;
     if (base.get(r.id) !== r.stamp + ":" + r.deleted) changes++;
     base.delete(r.id);
   }
@@ -1138,7 +1303,10 @@ function health() {
     (book.baseline ? "上次确认 " + book.saved : "未确认外部备份") +
     " · " +
     (changes + base.size) +
-    " 笔变动"
+    " 笔变动（新增 " +
+    added +
+    "）" +
+    (book.unbacked && !changes && !base.size ? " · 设置或日结未备份" : "")
   );
 }
 function restore(b) {
@@ -1268,71 +1436,6 @@ async function download(blob, name) {
         .share({ files: [file] })
         .catch(() => toast("未分享，可直接下载"));
   }
-}
-function daily() {
-  const day = idx.days.get(date) || [],
-    sums = reconcile(day),
-    t = totals(day);
-  const diff = [];
-  formPage(
-    "日结 · " + date,
-    summary(t) +
-      "<h3>各方式净流入</h3><p>填入实际净增加，现金请先减去期初金额。减少时用负数。</p>" +
-      sums
-        .map(([k, n], i) =>
-          field(
-            k + " · 应有 " + money(n),
-            "n" + i,
-            "",
-            "text",
-            'required placeholder="实际净额"',
-          ),
-        )
-        .join("") +
-      '<div id="diff"></div>' +
-      btn("dailyImage", I.download + " 保存对账单", "text"),
-    "核对差额",
-    async (v) => {
-      check(sums.length, "当天还没有记录");
-      diff.length = 0;
-      $("#diff").innerHTML = sums
-        .map(([k, n], i) => {
-          const actual = cents(v["n" + i]),
-            d = actual - n;
-          diff.push([k + " 实际", actual], [k + " 差额", d]);
-          const hits = day
-            .filter((r) => Math.abs(r.fen) === Math.abs(d))
-            .map((r) => r.item);
-          return (
-            "<p>" +
-            esc(k) +
-            " · " +
-            (d
-              ? "差额 " +
-                money(d) +
-                "，请检查漏记或重复" +
-                (hits.length ? "。同额事项 " + esc(hits.join("、")) : "")
-              : "金额相符") +
-            "</p>"
-          );
-        })
-        .join("");
-      if (diff.every(([, v], i) => i % 2 === 0 || v === 0)) {
-        await save({ balanced: date });
-        celebrate(profile);
-        toast("各项金额相符");
-        render();
-      }
-    },
-  );
-  $("#sheet").oninput = () => {
-    diff.length = 0;
-    $("#diff").innerHTML = "";
-  };
-  $("[data-a=dailyImage]").onclick = () =>
-    run(async () =>
-      download(await card(day, date, money, diff), "日结-" + date + ".png"),
-    );
 }
 function plans() {
   const upcoming = due(profile.plans, rows, today());
@@ -1500,7 +1603,7 @@ function review() {
           item: v["i" + i].trim(),
           fen: cents(v["n" + i]),
           date: v["d" + i],
-          time: new Date().toTimeString().slice(0, 5),
+          time: d.time || new Date().toTimeString().slice(0, 5),
           method: v["m" + i].trim(),
           note: "",
           parent: "",
@@ -1618,6 +1721,7 @@ async function extra(a, v, r) {
     case "backed":
       await save({
         saved: today(),
+        unbacked: false,
         baseline: book.records.map((r) => [r.id, r.stamp + ":" + r.deleted]),
       });
       return finish("已记录保存日期");
@@ -1629,7 +1733,15 @@ async function extra(a, v, r) {
           health() +
           "</p><p>当前 " +
           book.records.length +
-          " 笔记录通过校验。本机快照和账本共用存储空间，请另外保存文件。</p>" +
+          " 笔记录通过校验，含 " +
+          book.records.filter((r) => r.photo).length +
+          " 张票据，照片约 " +
+          (
+            (book.records.reduce((n, r) => n + (r.photo?.length || 0), 0) * 4) /
+            3 /
+            1048576
+          ).toFixed(1) +
+          " MB（按外部备份估算）。单份备份上限 50 MB。本机快照和账本共用存储空间，请另外保存文件。</p>" +
           line("export", "download", "生成并验证备份") +
           line(
             "verify",
@@ -1669,7 +1781,10 @@ async function extra(a, v, r) {
     case "rollback": {
       const prev = await load("undo");
       check(prev.revision || prev.initial, "没有可撤销的记录");
-      return previewBook(prev.records);
+      return previewBook(prev.records, {
+        ...profile,
+        closes: prev.profile?.closes || {},
+      });
     }
     case "prior":
       return restore(await load("beforeUpdate"));
@@ -1691,11 +1806,11 @@ async function extra(a, v, r) {
       const state = await builds("versions");
       return modal(
         "版本记录",
-        "<h3>12.0 · 小妍的手账</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+        "<h3>13.0 · 小妍的工作手账</h3><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
           line(
             "layout",
             "rotate-ccw",
-            classic ? "切回 12.0 手账" : "回退到 11.0 经典布局",
+            classic ? "切回 13.0 手账" : "回退到 11.0 经典布局",
             "保留当前数据与加密保护",
           ) +
           (state.previous
@@ -1729,8 +1844,10 @@ async function extra(a, v, r) {
         ),
         "月度纪念卡.png",
       );
-    case "daily":
-      return daily();
+    case "seasons":
+      return preferences({ seasons: !profile.seasons });
+    case "care":
+      return preferences({ care: !profile.care });
     case "smart":
       return smart();
     case "parse":
@@ -1768,7 +1885,7 @@ async function extra(a, v, r) {
     case "theme":
       return studioViews().themePicker();
     case "skin":
-      return preferences({ theme: +v });
+      return preferences({ theme: +v, seasons: false });
     case "weather":
       return preferences({ weather: v });
     case "studio":

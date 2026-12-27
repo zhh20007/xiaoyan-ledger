@@ -885,3 +885,214 @@ body:not(.still) .add:active {
     font-size: 11px;
   }
 }
+
+.workbar,
+.quick13 {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+  min-width: 0;
+}
+.workbar button {
+  flex: 1;
+  color: var(--rose);
+  font-size: 14px;
+  font-weight: 650;
+  min-height: 42px;
+  border-radius: 15px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+}
+.quick13 {
+  overflow: auto;
+  scrollbar-width: none;
+}
+.quick13 button {
+  flex: none;
+  max-width: 85%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 20px;
+  background: var(--light);
+  padding: 8px 13px;
+  color: var(--text);
+  font-size: 13px;
+  min-height: 40px;
+}
+.backup13 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: auto;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 36px;
+}
+.backup13 svg {
+  width: 16px;
+}
+#paper {
+  background: white;
+  color: #402f33;
+  border-radius: 12px;
+  padding: 14px;
+}
+#paper :is(h2, p) {
+  color: #402f33;
+}
+.gridScroll {
+  overflow: auto;
+}
+#paper table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+#paper :is(th, td) {
+  min-width: 6em;
+  text-align: left;
+  padding: 9px;
+  border-bottom: 1px solid #eddde1;
+  overflow-wrap: anywhere;
+}
+#paper th {
+  background: #fae9e6;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pick input {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--rose);
+}
+.pick small {
+  display: block;
+}
+dialog details img {
+  max-width: 100%;
+  height: auto;
+}
+dialog p,
+dialog .row span {
+  overflow-wrap: anywhere;
+}
+body[data-season="autumn"] {
+  --hero: #efb77e;
+  --paper: #fff8ec;
+  --rose: #964127;
+  --haze: #ffe9cd;
+}
+body[data-season="winter"] {
+  --hero: #426092;
+  --haze: #20314d;
+}
+body[data-season="spring"] {
+  --hero: #ffbdd4;
+  --haze: #ffe1ef;
+}
+body[data-season="summer"] {
+  --hero: #93dada;
+  --haze: #d2f7fb;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.still) .closing .cat {
+    animation: goodnight 1.2s ease-out;
+  }
+  @keyframes goodnight {
+    from {
+      transform: translateY(-10px) rotate(-8deg);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+}
+@page {
+  size: A4;
+  margin: 14mm;
+}
+@media print {
+  body:has(#paper),
+  body:has(#paper) dialog[open] {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: white !important;
+    box-shadow: none !important;
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body:has(#paper) > :not(dialog),
+  dialog:has(#paper) > :not(#paper),
+  dialog::backdrop,
+  body:has(#paper)::before,
+  body:has(#paper)::after {
+    display: none !important;
+  }
+  #paper .gridScroll {
+    overflow: visible;
+  }
+  #paper tr {
+    break-inside: avoid;
+  }
+  #paper table {
+    table-layout: fixed;
+    font-size: 10pt;
+  }
+  #paper :is(th, td) {
+    min-width: 0;
+  }
+}
+
+.closing .booklet {
+  position: relative;
+  margin: -18px auto 12px;
+  background: var(--rose);
+  color: white;
+  border-radius: 3px 6px 6px 3px;
+  width: 46px;
+  line-height: 52px;
+  border-left: 4px solid #813846;
+  box-shadow:
+    0 3px #fff7eb,
+    0 5px #a87365;
+  perspective: 180px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.still) .closing .booklet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid #dba09f;
+    border-radius: 3px 6px 6px 3px;
+    transform-origin: left center;
+    background: repeating-linear-gradient(#fff7eb 0 9px, #e9c5b8 9px 10px);
+    animation: closeCover 1.35s ease-in-out both;
+  }
+  @keyframes closeCover {
+    0%,
+    20% {
+      transform: rotateY(-156deg);
+    }
+    92% {
+      opacity: 1;
+    }
+    100% {
+      transform: rotateY(0);
+      opacity: 0;
+    }
+  }
+}

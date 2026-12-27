@@ -31,6 +31,7 @@ function string(s) {
   check(typeof s === "string" && s.trim().length > 0);
   return s;
 }
+const validatedPhoto = new WeakMap();
 export function validate(rows) {
   check(Array.isArray(rows));
   const ids = new Map(),
@@ -47,6 +48,15 @@ export function validate(rows) {
         typeof r.parent === "string" &&
         typeof r.deleted === "boolean",
     );
+    if (r.photo !== undefined && validatedPhoto.get(r) !== r.photo) {
+      check(
+        typeof r.photo === "string" &&
+          r.photo.length <= 550000 &&
+          /^data:image[/]jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(r.photo),
+        "票据附件格式无效",
+      );
+      validatedPhoto.set(r, r.photo);
+    }
     string(r.item);
     string(r.method);
     check(
@@ -108,6 +118,20 @@ function old(r, deleted) {
   };
 }
 const utf = new TextEncoder();
+const sizes = new WeakMap();
+// Entries are replaced on edits. Count encoded bytes once per immutable row,
+// including trash, to leave room for the encrypted envelope and base64.
+export function ensureBackupFits(records, profile) {
+  let size = utf.encode(JSON.stringify(profile)).length + records.length + 256;
+  for (const r of records) {
+    if (!sizes.has(r)) sizes.set(r, utf.encode(JSON.stringify(r)).length);
+    size += sizes.get(r);
+  }
+  check(
+    size < 39_300_000,
+    "将超出 50 MB 备份上限。请先备份，再从原账移除不需要的照片。",
+  );
+}
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 function encode(bytes) {
   let s = "";
@@ -140,14 +164,14 @@ export async function backup(records, pass, profile) {
     await derive(pass, salt, 600000),
     utf.encode(
       JSON.stringify({
-        version: profile ? 12 : 11,
+        version: profile ? 13 : 11,
         records: validate(records),
         profile,
       }),
     ),
   );
   return JSON.stringify({
-    format: profile ? "XY12" : "XY11",
+    format: profile ? "XY13" : "XY11",
     salt: encode(salt),
     iv: encode(iv),
     data: encode(new Uint8Array(data)),
@@ -156,7 +180,7 @@ export async function backup(records, pass, profile) {
 export async function read(text, pass, full = false) {
   let o = JSON.parse(text.replace(/^\uFEFF/, ""));
   const legacy = o.__encrypted === true;
-  if (legacy || ["XY10", "XY11", "XY12"].includes(o.format)) {
+  if (legacy || ["XY10", "XY11", "XY12", "XY13"].includes(o.format)) {
     try {
       let key = await derive(
         pass,
@@ -174,8 +198,8 @@ export async function read(text, pass, full = false) {
     }
   }
   check(
-    [3, 10, 11, 12].includes(o.version) && Array.isArray(o.records),
-    "请选择小妍账本 9 至 12 的备份文件",
+    [3, 10, 11, 12, 13].includes(o.version) && Array.isArray(o.records),
+    "请选择小妍账本 9 至 13 的备份文件",
   );
   const records = validate(
     o.version === 3
@@ -186,7 +210,7 @@ export async function read(text, pass, full = false) {
       : o.records,
   );
 
-  const profile = o.version === 12 ? checkedProfile(o.profile) : null;
+  const profile = o.version >= 12 ? checkedProfile(o.profile) : null;
   return full ? { records, profile } : records;
 }
 export function checkedProfile(p) {
@@ -201,7 +225,32 @@ export function checkedProfile(p) {
     weather = "auto",
     avatar = 0,
     hideCat = false,
+    closes = {},
+    seasons = false,
+    care = true,
   } = p;
+  check(closes && typeof closes === "object" && !Array.isArray(closes));
+  for (const [d, c] of Object.entries(closes)) {
+    check(
+      validDate(d) &&
+        Number.isSafeInteger(c.opening) &&
+        c.opening >= 0 &&
+        typeof c.stale === "boolean" &&
+        Array.isArray(c.lines) &&
+        c.lines.length > 0,
+    );
+    const methods = new Set();
+    for (const l of c.lines) {
+      check(
+        string(l.method) &&
+          !methods.has(l.method) &&
+          [l.actual, l.expected, l.actual - l.expected].every(
+            Number.isSafeInteger,
+          ),
+      );
+      methods.add(l.method);
+    }
+  }
   check([birthday, anniversary].every((s) => s === "" || validDate(s)));
   check(
     Array.isArray(plans) &&
@@ -221,7 +270,10 @@ export function checkedProfile(p) {
   check(
     Array.isArray(notes) &&
       notes.every(
-        (n) => typeof n.text === "string" && (!n.date || validDate(n.date)),
+        (n) =>
+          typeof n.text === "string" &&
+          (!n.when || ["close", "holiday"].includes(n.when)) &&
+          (!n.date || validDate(n.date)),
       ),
   );
   check(
@@ -245,6 +297,9 @@ export function checkedProfile(p) {
     weather,
     avatar,
     hideCat: !!hideCat,
+    closes,
+    seasons: !!seasons,
+    care: !!care,
   };
 }
 export { openLedger, load, commit } from "./storage.js";

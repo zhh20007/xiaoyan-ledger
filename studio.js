@@ -1,3 +1,4 @@
+import { balanced } from "./work.js";
 import I from "./icons.js";
 import { cat, dates, names, note, occasion, themes } from "./companion.js";
 import { protectedBook } from "./storage.js";
@@ -19,7 +20,10 @@ export function companions({
       ["一周足迹", days >= 7],
       ["三十日记", days >= 30],
       ["百笔小能手", rows.length >= 100],
-      ["对账达人", !!book.balanced],
+      [
+        "对账达人",
+        Object.values(profile.closes).some(balanced) || !!book.balanced,
+      ],
       ["守护账本", !!book.baseline],
     ];
     modal(
@@ -48,6 +52,12 @@ export function companions({
         line("looks", "palette", "小猫装扮与头像") +
         line("letter", "mail", "小妍的信箱") +
         line("special", "heart", "纪念日与私人信件") +
+        line("yearbook", "book-heart", "年度回忆册") +
+        line(
+          "care",
+          "heart",
+          profile.care ? "关闭忙碌与深夜关怀" : "开启忙碌与深夜关怀",
+        ) +
         line("memory", "calendar-days", "本月纪念卡") +
         line(
           "disable",
@@ -86,7 +96,15 @@ export function companions({
   function themePicker() {
     modal(
       "选择手账封面",
-      '<div class="themes">' +
+      line(
+        "seasons",
+        "calendar-days",
+        "四季自动换装",
+        profile.seasons
+          ? "已开启 · 选固定主题可关闭"
+          : "春樱 · 夏海 · 秋枫 · 冬雪",
+      ) +
+        '<div class="themes">' +
         themes
           .map((x, i) =>
             btn(
@@ -94,7 +112,7 @@ export function companions({
               cat(i) +
                 "<strong>" +
                 x +
-                (profile.theme === i ? " ✓" : "") +
+                (!profile.seasons && profile.theme === i ? " ✓" : "") +
                 "</strong>",
               "swatch t" + i,
             ),
@@ -149,6 +167,7 @@ export function companions({
         ) +
         '<label>新增私信<textarea name="text" maxlength="2000" placeholder="想对小妍说的话"></textarea></label>' +
         field("这一天起才可拆信（可留空）", "date", "", "date") +
+        '<label>拆信时机<select name="when"><option value="">随时</option><option value="holiday">节日或纪念日</option><option value="close">完成当日日结后</option></select></label>' +
         "<p>以本机日期为准。已有 " +
         profile.notes.length +
         " 封私信。</p>" +
@@ -158,7 +177,14 @@ export function companions({
               "forget:" + i,
               "trash-2",
               "移除第 " + (i + 1) + " 封",
-              n.date || "随时可读",
+              (n.date || "") +
+                (n.when === "close"
+                  ? " 日结后"
+                  : n.when === "holiday"
+                    ? " 节日"
+                    : n.date
+                      ? ""
+                      : "随时可读"),
             ),
           )
           .join(""),
@@ -168,7 +194,10 @@ export function companions({
           birthday: v.birthday,
           anniversary: v.anniversary,
           notes: v.text.trim()
-            ? [...profile.notes, { text: v.text.trim(), date: v.date }]
+            ? [
+                ...profile.notes,
+                { text: v.text.trim(), date: v.date, when: v.when },
+              ]
             : profile.notes,
         }),
     );

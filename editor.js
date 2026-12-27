@@ -1,3 +1,4 @@
+import { receipt } from "./receipt.js";
 import I from "./icons.js";
 import { check, cents, kinds } from "./ledger.js";
 import { calculate, duplicate } from "./tools.js";
@@ -73,7 +74,11 @@ export function editEntry(
         esc(r ? r.time.slice(0, 5) : new Date().toTimeString().slice(0, 5)) +
         '"></label></div><label>备注<input name="note" placeholder="选填" value="' +
         esc(r?.note || "") +
-        '"></label><footer><button class="primary">保存</button>' +
+        '"></label><label>票据照片 · 压缩后保存到本机<input type="file" accept="image/*" name="receipt"></label>' +
+        (editing && r.photo
+          ? '<label>已有票据，选择新图可替换<select name="removePhoto"><option value="">保留</option><option value="yes">移除</option></select></label>'
+          : "") +
+        '<footer><button class="primary">保存</button>' +
         (!r && !parent
           ? '<button value="more" class="secondary">保存并继续</button>'
           : "") +
@@ -146,7 +151,14 @@ export function editEntry(
         }));
         let fen = calculate(v.amount);
         check(fen > 0, "金额要大于 0");
+        const photo = v.receipt?.size
+          ? await receipt(v.receipt)
+          : editing && !v.removePhoto
+            ? r.photo
+            : undefined;
+        if (!f.isConnected) return;
         const entry = {
+          ...(photo ? { photo } : {}),
           id: r?.id || crypto.randomUUID(),
           plan: currentPlan,
           type,
