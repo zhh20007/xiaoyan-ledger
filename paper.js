@@ -10,12 +10,50 @@ export async function pdf(title, subtitle, table) {
     pages = [],
     width = 1100 / table[0].length;
   let y;
+  // Draw an invisible, position-matched Unicode layer over the offline raster.
+  const textPages = [],
+    glyphs = new Map();
+  const hex = (n) => n.toString(16).padStart(4, "0");
+  const utf16 = (s) =>
+    s
+      .split("")
+      .map((ch) => hex(ch.charCodeAt(0)))
+      .join("");
+
   function label(text, x, y, size = 23, color = "#413132", max = 1100) {
     ctx.fillStyle = color;
     ctx.font = size + "px sans-serif";
     ctx.fillText(text, x, y, max);
+    const chars = Array.from(String(text));
+    if (!chars.length) return;
+    const encoded = chars
+      .map((ch) => {
+        if (!glyphs.has(ch)) glyphs.set(ch, glyphs.size + 1);
+        check(glyphs.size < 65535, "报表字符过多，请缩短日期范围");
+        return hex(glyphs.get(ch));
+      })
+      .join("");
+    const scale =
+      (Math.min(max, ctx.measureText(text).width) * 100) /
+      (size * chars.length);
+    textPages
+      .at(-1)
+      .push(
+        "BT /Search " +
+          ((size * 842) / 1754).toFixed(3) +
+          " Tf 3 Tr " +
+          scale.toFixed(3) +
+          " Tz " +
+          ((x * 595) / 1240).toFixed(2) +
+          " " +
+          (842 - (y * 842) / 1754).toFixed(2) +
+          " Td <" +
+          encoded +
+          "> Tj ET",
+      );
   }
   function start() {
+    textPages.push([]);
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, 1240, 1754);
     label("小妍账本     /     工作报表", 70, 98, 23, "#a55157");
@@ -98,12 +136,60 @@ export async function pdf(title, subtitle, table) {
       pages.map((_, i) => 3 + i * 3 + " 0 R").join(" ") +
       "] >>",
   );
+  const font = 3 + pages.length * 3;
+  const map = [
+    "/CIDInit /ProcSet findresource begin",
+    "12 dict begin",
+    "begincmap",
+    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+    "/CMapName /XYUnicode def",
+    "/CMapType 2 def",
+    "1 begincodespacerange",
+    "<0000> <ffff>",
+    "endcodespacerange",
+  ];
+  const mappings = Array.from(
+    glyphs,
+    ([c, id]) => "<" + hex(id) + "> <" + utf16(c) + ">",
+  );
+  for (let i = 0; i < mappings.length; i += 100) {
+    const group = mappings.slice(i, i + 100);
+    map.push(group.length + " beginbfchar", ...group, "endbfchar");
+  }
+  map.push(
+    "endcmap",
+    "CMapName currentdict /CMap defineresource pop",
+    "end",
+    "end",
+  );
+  const cmap = map.join("\n");
+  obj(
+    font,
+    "<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /Identity-H /DescendantFonts [" +
+      (font + 1) +
+      " 0 R] /ToUnicode " +
+      (font + 2) +
+      " 0 R >>",
+  );
+  obj(
+    font + 1,
+    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /FontDescriptor " +
+      (font + 3) +
+      " 0 R >>",
+  );
+  obj(font + 2, "<< /Length " + cmap.length + " >>", cmap);
+  obj(
+    font + 3,
+    "<< /Type /FontDescriptor /FontName /STSong-Light /Flags 4 /FontBBox [0 -200 1000 880] /Ascent 880 /Descent -200 /CapHeight 710 /StemV 80 /ItalicAngle 0 >>",
+  );
   pages.forEach((img, i) => {
     const id = 3 + 3 * i,
-      op = "q 595 0 0 842 0 0 cm /Pic Do Q";
+      op = "q 595 0 0 842 0 0 cm /Pic Do Q\n" + textPages[i].join("\n");
     obj(
       id,
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Pic " +
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /Search " +
+        font +
+        " 0 R >> /XObject << /Pic " +
         (id + 1) +
         " 0 R >> >> /Contents " +
         (id + 2) +

@@ -1,3 +1,14 @@
+import { workday, gallery } from "./workspace.js";
+import { world, partition, visit, conditions } from "./personal.js";
+import { deposits, state } from "./work.js";
+import { createIntake } from "./intake.js";
+import { gestures, recordChanges, logView } from "./session.js";
+const offsets = new Map();
+let unmount;
+function clearWorld() {
+  unmount?.();
+  unmount = null;
+}
 import { desk } from "./desk.js";
 import { invalidate, balanced, compare } from "./work.js";
 import { companions } from "./studio.js";
@@ -66,16 +77,7 @@ import {
   restoreDay,
 } from "./storage.js";
 import { checkedProfile, ensureBackupFits } from "./ledger.js";
-import {
-  calculate,
-  parseLines,
-  duplicate,
-  due,
-  indexRows,
-  recognize,
-  excel,
-} from "./tools.js";
-import { ticketDraft } from "./ticket.js";
+import { calculate, due, indexRows, excel } from "./tools.js";
 import { trends, card } from "./report.js";
 import {
   cat,
@@ -87,7 +89,6 @@ import {
   occasion,
   greeting,
   decorate,
-  celebrate,
 } from "./companion.js";
 let cachedRecords;
 let classic = false;
@@ -103,7 +104,6 @@ let idx,
   selected = new Set(),
   batch = false,
   folded = new Set(),
-  drafts = [],
   letterIndex = 0,
   previewProfile,
   importingFile = false,
@@ -155,7 +155,28 @@ function toast(s) {
   timer = setTimeout(() => (el.textContent = ""), 3400);
 }
 let clearPhoto;
+const intake = createIntake({
+  modal,
+  formPage,
+  save,
+  finish,
+  toast,
+  onClear(fn) {
+    clearPhoto = () => {
+      fn();
+      clearPhoto = null;
+    };
+  },
+  current: () => book,
+  saved(d) {
+    date = d;
+    page = 0;
+  },
+});
+const smart = intake.smart;
 function close() {
+  intake.discard();
+  clearWorld();
   clearPhoto?.();
   document.body.append($("output"));
   dialog.close();
@@ -165,6 +186,7 @@ function close() {
   importingFile = false;
 }
 function modal(title, body) {
+  clearWorld();
   clearPhoto?.();
   document.body.append($("output"));
   dialog.innerHTML =
@@ -196,7 +218,7 @@ function list(rs) {
   if (!rs.length)
     return (
       '<div class="empty">' +
-      (profile.hideCat ? glyph("book-heart") : cat(3)) +
+      (profile.hideCat || profile.workMode ? glyph("book-heart") : cat(3)) +
       "<strong>这一页，还等着你来写</strong>" +
       btn("new", "记一笔 " + I["arrow-right"], "text") +
       "</div>"
@@ -207,14 +229,16 @@ function list(rs) {
         "row:" + r.id,
         glyph(itemIcon(r), r.type) +
           "<span>" +
-          esc(r.fen < 0 ? "退还 · " + r.item : r.item) +
+          esc(
+            book.hide ? kinds[r.type] : r.fen < 0 ? "退还 · " + r.item : r.item,
+          ) +
           "<small>" +
           esc(
             (r.photo ? "附票 · " : "") +
               (r.time || "").slice(0, 5) +
               " · " +
-              r.method +
-              (r.note ? " · " + r.note : ""),
+              (book.hide ? "已隐藏" : r.method) +
+              (!book.hide && r.note ? " · " + r.note : ""),
           ) +
           '</small></span><b class="' +
           r.type +
@@ -260,58 +284,49 @@ function picker() {
     "</div>"
   );
 }
-function hero(t) {
-  return (
-    '<section class="hero"><div class="balance"><div>本月结余 ' +
-    icon(
-      "hide",
-      book.hide ? "eye-off" : "eye",
-      book.hide ? "显示金额" : "隐藏金额",
-      "",
-    ) +
-    '</div><strong style="font-size:clamp(17px,' +
-    Math.min(11, 64 / money(t.net).length) +
-    'cqw,46px)"><em>¥</em>' +
-    money(t.net) +
-    "</strong><small class='balance-caption'>" +
-    (date === today() ? "今日" : date.slice(5).replace("-", "/")) +
-    "净收支  " +
-    money(totals(idx.days.get(date) || []).net) +
-    "</small></div>" +
-    (profile.hideCat
-      ? ""
-      : btn(
-          "letter",
-          cat(
-            profile.pose < 0 && balanced(profile.closes[today()])
-              ? 5
-              : mood(profile, today(), new Date().getHours()),
-          ),
-          "kitty",
-          "给小妍的信",
-        )) +
-    '<div class="stats">' +
-    Object.keys(kinds)
-      .map((k, j) =>
-        btn(
-          "filter:" + k,
-          "<span>" +
-            I[["arrow-down-left", "arrow-up-right", "wallet"][j]] +
-            kinds[k] +
-            (j === 2 ? "净额" : "") +
-            "</span><b>" +
-            money(t[k]) +
-            "</b>",
-          k,
-        ),
-      )
-      .join("") +
-    "</div></section>"
-  );
+import { mountBalance } from "./world.js";
+let unmountBalance;
+function showBalance() {
+  const t = totals(idx.months.get(month()) || []);
+  const simple = profile.hideCat || profile.workMode;
+  const closed = balanced(profile.closes[today()]);
+  const pose = simple
+    ? -1
+    : profile.pose < 0 && closed && !occasion(profile, today())
+      ? 5
+      : mood(profile, today(), new Date().getHours());
+  unmountBalance = mountBalance($("#balance14"), {
+    hidden: !!book.hide,
+    net: money(t.net),
+    pose,
+    closed: !simple && closed,
+    occasion: simple ? "" : occasion(profile, today()),
+    weather: document.body.dataset.weather,
+    night: document.body.dataset.theme === "5",
+    caption:
+      (date === today() ? "今日" : date.slice(5).replace("-", "/")) +
+      "净收支  " +
+      money(totals(idx.days.get(date) || []).net),
+    icons: I,
+    stats: Object.keys(kinds).map((key, j) => ({
+      key,
+      title: kinds[key] + (j === 2 ? "净额" : ""),
+      icon: ["arrow-down-left", "arrow-up-right", "wallet"][j],
+      value: money(t[key]),
+    })),
+  });
 }
 function home() {
-  const m = idx.months.get(month()) || [],
-    day = idx.days.get(date) || [];
+  const dueCount = idx.openCount;
+  const triggers = conditions(profile, book.started);
+  const surprises = profile.gifts.filter(
+    (g) =>
+      !profile.opened.includes(g.id) &&
+      (!g.date || g.date <= today()) &&
+      (g.when === "随时" || triggers.includes(g.when)),
+  ).length;
+
+  const day = idx.days.get(date) || [];
   const start = shift(date, -((dt(date).getDay() + 6) % 7));
   const week = [..."一二三四五六日"]
     .map((s, i) => {
@@ -330,11 +345,16 @@ function home() {
       '<span class="brand">' + I["book-heart"] + "小妍账本</span>",
       picker(),
     ) +
-    (profile.hideCat
+    (profile.hideCat || profile.workMode
       ? ""
       : '<div class="hello">' +
         I.heart +
         (occasion(profile, today()) ||
+          (triggers.includes("13:14")
+            ? "13:14 · 喜欢你"
+            : triggers.includes("久别重逢")
+              ? "好久不见，小妍"
+              : "") ||
           (balanced(profile.closes[today()])
             ? "今天已对平，辛苦啦"
             : profile.care &&
@@ -343,9 +363,13 @@ function home() {
                   new Date().getHours() < 6)
               ? "忙完这一笔，休息一下吧"
               : greeting(new Date().getHours()))) +
+        btn("world", I.heart + (surprises ? " 有惊喜" : " 彩蛋墙"), "text") +
         btn("letter", I.mail + " 拆信", "text") +
         "</div>") +
-    hero(totals(m)) +
+    '<div id="balance14"></div>' +
+    (!book.hide && profile.workMode
+      ? '<small class="mode14">工作模式 · 私人内容已隐藏</small>'
+      : "") +
     '<div class="quick">' +
     ["收入", "支出", "暂收", "日结"]
       .map((k, i) =>
@@ -360,6 +384,7 @@ function home() {
       .join("") +
     '</div><div class="launch">' +
     btn("smart", I.sparkles + " 一句话记账") +
+    btn("scan14", I.upload + " 拍票") +
     btn(
       "plans",
       I["calendar-check"] +
@@ -369,10 +394,22 @@ function home() {
     "</div>" +
     (book.hide
       ? ""
-      : '<div class="workbar">' +
-        btn("deskDeposit", "押金管理") +
+      : '<div class="tasks14">' +
+        btn(
+          "workday",
+          I["calendar-check"] +
+            " " +
+            (date === today() ? "今日" : date.slice(5)) +
+            "工作台 · 日结" +
+            state(profile.closes[date]) +
+            I["chevron-right"],
+          "task14",
+        ) +
+        '<div class="workbar">' +
+        btn("deskDeposit", "押金管理" + (dueCount ? " · " + dueCount : "")) +
         btn("deskAudit", "查错补记") +
         btn("deskHistory", "日结历史") +
+        "</div>" +
         "</div>" +
         (idx.popular.length
           ? '<div class="quick13" aria-label="快捷记账">' +
@@ -423,25 +460,31 @@ function home() {
 function records() {
   return (
     heading("账目明细", picker()) +
-    "<section>" +
-    tabs("filter", { "": "全部", ...kinds }, filter) +
-    '<label class="search">' +
-    I.search +
-    '<input type="search" placeholder="搜本月事项、备注或方式" value="' +
-    esc(query) +
-    '"></label><div class="spread">' +
-    btn(
-      "advanced",
-      I["settings-2"] + (Object.keys(criteria).length ? " 筛选中" : " 筛选"),
-      "text",
-    ) +
-    btn("batch", batch ? "结束多选" : "批量修改", "text") +
-    "</div>" +
-    (batch ? btn("applyBatch", "修改已选账目", "secondary") : "") +
-    '<div id="results"></div></section>'
+    (book.hide
+      ? "<section>金额已隐藏，搜索与明细已暂停。" +
+        btn("hide", "显示金额", "secondary") +
+        '<div id="results"></div></section>'
+      : "<section>" +
+        tabs("filter", { "": "全部", ...kinds }, filter) +
+        '<label class="search">' +
+        I.search +
+        '<input type="search" placeholder="搜本月事项、备注或方式" value="' +
+        esc(query) +
+        '"></label><div class="spread">' +
+        btn(
+          "advanced",
+          I["settings-2"] +
+            (Object.keys(criteria).length ? " 筛选中" : " 筛选"),
+          "text",
+        ) +
+        btn("batch", batch ? "结束多选" : "批量修改", "text") +
+        "</div>" +
+        (batch ? btn("applyBatch", "修改已选账目", "secondary") : "") +
+        '<div id="results"></div></section>')
   );
 }
 function results() {
+  if (book.hide) return;
   const rs = (
     criteria.from || criteria.to || criteria.all
       ? rows
@@ -540,26 +583,28 @@ function report() {
         ) +
         "</section>") +
     (book.hide || !rs.length ? "" : trends(rs, period, date, shift, money)) +
-    "<section><h2>分类汇总</h2>" +
-    (sorted
-      .map(
-        ([k, n]) =>
-          '<p class="spread">' +
-          esc(k) +
-          "<b>" +
-          money(n) +
-          '</b></p><div class="track"><div class="' +
-          (k.startsWith("收入")
-            ? "income"
-            : k.startsWith("支出")
-              ? "expense"
-              : "deposit") +
-          '" style="width:' +
-          (book.hide ? 100 : Math.abs(n / (sorted[0][1] || 1)) * 100) +
-          '%"></div></div>',
-      )
-      .join("") || "<p>记下第一笔，就能看到分类占比啦。</p>") +
-    "</section>"
+    (book.hide
+      ? ""
+      : "<section><h2>分类汇总</h2>" +
+        (sorted
+          .map(
+            ([k, n]) =>
+              '<p class="spread">' +
+              esc(k) +
+              "<b>" +
+              money(n) +
+              '</b></p><div class="track"><div class="' +
+              (k.startsWith("收入")
+                ? "income"
+                : k.startsWith("支出")
+                  ? "expense"
+                  : "deposit") +
+              '" style="width:' +
+              (book.hide ? 100 : Math.abs(n / (sorted[0][1] || 1)) * 100) +
+              '%"></div></div>',
+          )
+          .join("") || "<p>记下第一笔，就能看到分类占比啦。</p>") +
+        "</section>")
   );
 }
 function summary(t) {
@@ -590,7 +635,7 @@ function mine() {
         ? btn("lock", I["lock-keyhole"] + " 锁定", "text")
         : btn("security", I["shield-check"] + " 加密", "text"),
     ) +
-    (profile.hideCat
+    (profile.hideCat || profile.workMode
       ? ""
       : btn(
           "studio",
@@ -616,6 +661,13 @@ function mine() {
       "历史快照与撤销",
       "保留最近 " + (book.keep || 30) + " 天",
     ) +
+    line(
+      "gallery",
+      "receipt-text",
+      "票据仓库",
+      book.hide ? "已隐藏" : rows.filter((r) => r.photo).length + " 张",
+    ) +
+    line("journal", "clock-3", "操作历史", "最近 200 次账目及日结变动") +
     line("deskMove", "smartphone", "换手机助手") +
     line(
       "health",
@@ -633,7 +685,13 @@ function mine() {
         ? "已确认保存于 " + book.saved
         : "建议每周保存到 iCloud 云盘",
     ) +
-    line("import", "upload", "导入账本", "支持小妍账本 9 至 13") +
+    line("import", "upload", "导入账本", "支持小妍账本 9 至 14") +
+    line(
+      "parts",
+      "shield-check",
+      "分区备份与恢复",
+      profile.workMode ? "工作账本" : "工作账本、私人空间分别保存",
+    ) +
     (book.previous ? line("undo", "rotate-ccw", "找回导入前的账本") : "") +
     line(
       "trash",
@@ -653,7 +711,21 @@ function mine() {
       book.hide ? "eye-off" : "eye",
       book.hide ? "显示金额" : "隐藏金额",
     ) +
-    line("studio", "heart", "小妍猫与纪念日", "头像、信箱和装扮") +
+    line(
+      "large14",
+      "settings-2",
+      profile.large ? "恢复标准字号" : "使用大字号",
+    ) +
+    line(
+      "workMode",
+      "book-heart",
+      profile.workMode ? "退出工作模式" : "开启工作模式",
+      "切换首页与私人入口",
+    ) +
+    (profile.workMode
+      ? ""
+      : line("world", "heart", "小妍的彩蛋墙", "礼物、心情和猫猫小屋") +
+        line("studio", "heart", "小妍猫与纪念日", "头像、信箱和装扮")) +
     line("plans", "calendar-check", "模板与周期账目") +
     line("changelog", "book-heart", "更新记录与恢复") +
     line("help", "smartphone", "添加到手机桌面") +
@@ -664,7 +736,7 @@ function mine() {
       ready ? "离线资源已就绪" : "离线资源尚未就绪",
     ) +
     (waiting ? line("update", "download", "安装新版本") : "") +
-    '</section><p class="center">小妍账本 · 13.0</p>'
+    '</section><p class="center">小妍账本 · 14.0</p>'
   );
 }
 function render() {
@@ -675,9 +747,25 @@ function render() {
         (b.date + b.time).localeCompare(a.date + a.time) || b.stamp - a.stamp,
     );
     idx = indexRows(rows);
+    idx.openCount = deposits(rows, today()).list.filter(
+      (x) => x.left > 0,
+    ).length;
   }
   profile = checkedProfile(book.profile || { theme: book.mint ? 2 : 0 });
-  decorate(profile, today());
+  decorate(
+    profile.workMode
+      ? { ...profile, theme: 2, seasons: false, hideCat: true, weather: "sun" }
+      : profile,
+    today(),
+  );
+  document.body.classList.toggle("large14", profile.large);
+  document.body.classList.toggle("work14", profile.workMode);
+  document.body.dataset.room = document.body.dataset.theme;
+  document.body.classList.toggle(
+    "simple14",
+    profile.hideCat || profile.workMode,
+  );
+
   document.body.classList.toggle("classic", classic);
   if (
     !profile.quiet &&
@@ -695,7 +783,10 @@ function render() {
     main.dataset.page = page;
   }
   main.className = page === 0 ? "home" : "";
+  unmountBalance?.();
+  unmountBalance = null;
   main.innerHTML = [home, records, report, mine][page]();
+  if (page === 0) showBalance();
   if (page === 1) results();
   if (
     page === 0 &&
@@ -710,10 +801,17 @@ function render() {
       ],
       { duration: 220 },
     );
+  if (book.migrationPending)
+    main.insertAdjacentHTML(
+      "afterbegin",
+      '<section role="alert">空间不足，旧账仍在。先备份，腾出空间后重开。请勿清除网站数据。' +
+        btn("export", "导出旧账", "primary") +
+        "</section>",
+    );
   if (classic && page === 3)
     main.insertAdjacentHTML(
       "afterbegin",
-      btn("layout", "返回 13.0 手账界面", "secondary"),
+      btn("layout", "返回 14.0 手账界面", "secondary"),
     );
   if (
     page === 0 &&
@@ -780,7 +878,7 @@ function detail(r) {
       esc(r.note) +
       "</p>" +
       (r.photo
-        ? '<details><summary>查看票据照片</summary><img alt="这笔账的票据" src="' +
+        ? '<details><summary>查看票据照片</summary><img loading="lazy" decoding="async" alt="这笔账的票据" src="' +
           esc(r.photo) +
           '"></details>'
         : "") +
@@ -811,9 +909,11 @@ async function save(change, replacing = false, reason = null) {
     change.unbacked = true;
     ensureBackupFits(change.records || book.records, change.profile || profile);
   }
+  if (change.records || reason === "closing")
+    change.log = recordChanges(book, change, reason, replacing);
   book = await commit(
     { started: today(), ...book, ...change },
-    replacing && importingFile,
+    replacing && (importingFile || reason === "partition"),
     reason || (change.records ? "change" : "settings"),
   );
   if (change.records && book.records.length === 1)
@@ -905,7 +1005,9 @@ function previewBook(data, settings = null, fromFile = false) {
         ? " 笔账目，保留本次导入前的副本。"
         : " 笔账目。可在历史快照中撤销本次恢复。") +
       (settings
-        ? "同时恢复主题、模板与信箱。"
+        ? "同时恢复主题、模板、信箱和礼物（" +
+          (settings.gifts?.length || 0) +
+          " 份），会覆盖本机私人空间。"
         : "仅恢复账目和回收站，清空现有日结。") +
       "</p>" +
       btn("replace", "确认替换账本", "primary") +
@@ -996,6 +1098,94 @@ async function action(key) {
   let [a, ...rest] = key.split(":"),
     v = rest.join(":"),
     r = book.records.find((x) => x.id === v);
+  if (book.migrationPending && a === "export") return transfer(true);
+  if (
+    profile.workMode &&
+    [
+      "world",
+      "letter",
+      "studio",
+      "special",
+      "another",
+      "yearbook",
+      "memory",
+      "looks",
+      "privateIn",
+      "privateOut",
+    ].includes(a)
+  )
+    return toast("请先退出工作模式");
+  if (
+    book.hide &&
+    [
+      "workday",
+      "gallery",
+      "journal",
+      "parts",
+      "workIn",
+      "privateIn",
+      "workOut",
+      "privateOut",
+      "before14",
+      "scan14",
+      "swipe",
+    ].includes(a)
+  )
+    return toast("请先恢复金额显示");
+  switch (a) {
+    case "workday":
+      return workday({ rows, profile, idx, date, summary, modal, totals });
+    case "gallery":
+      unmount = gallery(rows, +v || 0, modal, money);
+      return;
+    case "world":
+      unmount = world({ p: profile, book, idx, modal, save, render, start: v });
+      return;
+    case "large14":
+      return preferences({ large: !profile.large });
+    case "workMode":
+      return preferences({ workMode: !profile.workMode });
+    case "journal":
+      return modal("操作历史", logView(book.log));
+    case "before14":
+      return restore(await load("before14"));
+    case "parts":
+      return modal(
+        "分区备份与恢复",
+        line("workOut", "download", "备份工作账本") +
+          line("workIn", "upload", "恢复工作账本") +
+          (profile.workMode
+            ? ""
+            : line("privateOut", "download", "备份私人空间") +
+              line("privateIn", "upload", "恢复私人空间")),
+      );
+    case "workIn":
+    case "workOut":
+    case "privateIn":
+    case "privateOut":
+      return partition({
+        scope: a.startsWith("work") ? "work" : "private",
+        out: a.endsWith("Out"),
+        p: profile,
+        book,
+        modal,
+        formPage,
+        save,
+        finish,
+      });
+    case "scan14":
+      smart();
+      $("#photo").click();
+      return;
+    case "swipe":
+      if (!batch && !dialog.open && r && !r.deleted)
+        return modal(
+          "快捷操作",
+          line("edit:" + v, "pencil", "编辑") +
+            line("delete:" + v, "trash-2", "移到回收站"),
+        );
+      return;
+  }
   if (a.startsWith("desk") || a === "yearbook" || a === "daily") {
     if (book.hide) return toast("请先恢复金额显示");
     return desk({
@@ -1020,8 +1210,7 @@ async function action(key) {
         render();
       },
       review(entries) {
-        drafts = entries;
-        return review();
+        return intake.review(entries);
       },
     })(a, v);
   }
@@ -1058,10 +1247,11 @@ async function action(key) {
   }
   switch (a) {
     case "page":
+      offsets.set(page, scrollY);
       page = Number(v);
       resetFilters();
       query = filter = "";
-      scrollTo(0, 0);
+      requestAnimationFrame(() => scrollTo(0, offsets.get(page) || 0));
       break;
     case "today":
       resetFilters();
@@ -1120,10 +1310,18 @@ async function action(key) {
           x.id === v ? { ...x, deleted: a === "delete" } : x,
         ),
       });
-      return finish(a === "delete" ? "已移入回收站" : "已恢复");
+      finish(a === "delete" ? "已移入回收站" : "已恢复");
+      if (a === "delete")
+        $("output").insertAdjacentHTML(
+          "beforeend",
+          btn("restore:" + v, "撤销"),
+        );
+      return;
     case "trash":
       return modal("回收站", dated(book.records.filter((x) => x.deleted)));
     case "hide":
+      resetFilters();
+      filter = query = "";
       await save({ hide: !book.hide });
       break;
     case "export":
@@ -1133,7 +1331,8 @@ async function action(key) {
       check(preview, "请重新选择文件");
       check(
         protectedBook() ||
-          (!previewProfile?.notes?.length &&
+          (!previewProfile?.gifts?.length &&
+            !previewProfile?.notes?.length &&
             !previewProfile?.birthday &&
             !previewProfile?.anniversary),
         "含私人内容，请先在「我的」开启本机加密再导入",
@@ -1187,6 +1386,7 @@ async function action(key) {
   close();
   render();
 }
+gestures(main, (key) => run(() => action(key)));
 document.addEventListener("click", (e) => {
   let b = e.target.closest("button[data-a]");
   if (b) run(() => action(b.dataset.a));
@@ -1204,6 +1404,7 @@ dialog.oncancel = (e) => {
   close();
 };
 async function start() {
+  visit();
   book = await openLedger();
   if (book.locked) showUnlock();
   else {
@@ -1264,7 +1465,28 @@ function refreshDay() {
   }
   lastDay = today();
 }
-setInterval(refreshDay, 30000);
+let lastMinute = new Date().getMinutes();
+setInterval(() => {
+  refreshDay();
+  const now = new Date(),
+    minute = now.getMinutes();
+  if (
+    minute === lastMinute ||
+    !book ||
+    book.locked ||
+    dialog.open ||
+    busy ||
+    document.hidden ||
+    page !== 0
+  )
+    return;
+  lastMinute = minute;
+  if (
+    minute === 0 ||
+    (now.getHours() === 13 && (minute === 14 || minute === 15))
+  )
+    render();
+}, 15000);
 document.addEventListener("visibilitychange", async () => {
   refreshDay();
   if (document.hidden || !book || busy || dialog.open) return;
@@ -1332,6 +1554,8 @@ async function preferences(patch, msg = "已更新") {
   finish(msg);
 }
 function showUnlock() {
+  clearWorld();
+  intake.discard();
   main.className = "";
   main.innerHTML =
     '<section class="unlock">' +
@@ -1533,180 +1757,6 @@ function planForm(r) {
       }),
   );
 }
-function smart() {
-  modal(
-    "一句话记账",
-    '<p>可以用键盘上的麦克风口述，或选一张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
-      I.upload +
-      ' 拍照或选择票据<input type="file" accept="image/*" id="photo"></label><p id="scanning" role="status"></p><img hidden id="ticketPreview" alt="票据原图"><button hidden type="button" id="turnPhoto">顺时针转 90° 重识别</button><button hidden type="button" id="resetPhoto">返回文字输入</button>' +
-      btn("parse", "拆成待确认账目", "primary"),
-  );
-  const el = $("#sentence"),
-    status = $("#scanning");
-  const parse = $("[data-a=parse]"),
-    photo = $("#photo"),
-    rotate = $("#turnPhoto"),
-    reset = $("#resetPhoto"),
-    preview = $("#ticketPreview");
-  let file,
-    task,
-    url,
-    angle = 0,
-    typed = "";
-  clearPhoto = () => {
-    task?.abort();
-    if (url) URL.revokeObjectURL(url);
-    clearPhoto = null;
-  };
-  async function read(rotation) {
-    task?.abort();
-    task = new AbortController();
-    const { signal } = task;
-    el.value = "";
-    el.placeholder = "可对照照片修改识别文字";
-    el.dataset.receipt = "yes";
-    parse.textContent = "核对这张票据";
-    el.disabled = parse.disabled = rotate.disabled = true;
-    reset.hidden = false;
-    status.textContent = "正在本机识别，请稍等…";
-    try {
-      const result = await recognize(
-        file,
-        (n) => {
-          if (!signal.aborted) status.textContent = "识别中 " + n + "%";
-        },
-        rotation,
-        signal,
-      );
-      if (signal.aborted) return;
-      angle = result.rotation;
-      el.value = result.text;
-      rotate.hidden = result.engine !== "PP-OCRv4";
-      status.textContent =
-        (result.engine === "Tesseract" ? "兼容模式 · " : "") +
-        (result.text
-          ? "请核对原文。每张照片只生成一笔，缺失信息请手填。"
-          : "未识别到文字，请旋转、重拍或手填。");
-    } catch (e) {
-      if (signal.aborted) return;
-      status.textContent =
-        file.size >= 24000000
-          ? "请选择 24 MB 以内的票据图片"
-          : "无法识别，请裁剪至单张票据、重拍或手动输入。";
-    } finally {
-      if (!signal.aborted)
-        el.disabled = parse.disabled = rotate.disabled = false;
-    }
-  }
-  photo.onchange = () => {
-    const chosen = photo.files[0];
-    if (!chosen) return;
-    if (!file) typed = el.value;
-    file = chosen;
-    photo.value = "";
-    if (url) URL.revokeObjectURL(url);
-    preview.hidden = file.size >= 24000000;
-    if (!preview.hidden) preview.src = url = URL.createObjectURL(file);
-    angle = 0;
-    rotate.hidden = true;
-    read(null);
-  };
-  rotate.onclick = () => read((angle + 90) % 360);
-  reset.onclick = () => {
-    smart();
-    $("#sentence").value = typed;
-  };
-}
-function review() {
-  const options = (k) =>
-    Object.entries(kinds)
-      .map(
-        ([v, l]) =>
-          '<option value="' +
-          v +
-          '" ' +
-          (k === v ? "selected" : "") +
-          ">" +
-          l +
-          "</option>",
-      )
-      .join("");
-  formPage(
-    "逐笔核对",
-    "<p>请确认每笔方向、金额和日期。退押金请回原押金操作。</p>" +
-      drafts
-        .map(
-          (d, i) =>
-            '<section class="draft"><small>' +
-            (d.receipt ? "票据 · " : "原文 · ") +
-            esc(d.line) +
-            "</small>" +
-            (d.refund
-              ? "<p>疑似退押金，请移除这行并从押金管理的原账退款。</p>"
-              : d.unclear
-                ? "<p>这行需要特别核对</p>"
-                : "") +
-            '<div class="pair"><select name="k' +
-            i +
-            '" aria-label="方向" required>' +
-            (d.type
-              ? ""
-              : '<option value="" selected disabled>请选择方向</option>') +
-            options(d.type) +
-            "</select>" +
-            field(
-              "金额",
-              "n" + i,
-              d.amount,
-              "text",
-              'inputmode="decimal" required',
-            ) +
-            '</div><div class="pair">' +
-            field("事项", "i" + i, d.item, "text", "required") +
-            field("方式", "m" + i, d.method, "text", "required") +
-            "</div>" +
-            field("日期", "d" + i, d.date, "date", "required") +
-            btn("omit:" + i, "移除这行", "text") +
-            "</section>",
-        )
-        .join(""),
-    "确认保存 " + drafts.length + " 笔",
-    async (v) => {
-      const next = [...book.records];
-      let repeated = false;
-      drafts.forEach((d, i) => {
-        check(
-          !d.refund || v["k" + i] !== "deposit",
-          "退押金请从原押金操作，不能作为新增暂收保存",
-        );
-        const entry = {
-          id: crypto.randomUUID(),
-          type: v["k" + i],
-          item: v["i" + i].trim(),
-          fen: cents(v["n" + i]),
-          date: v["d" + i],
-          time: d.time || new Date().toTimeString().slice(0, 5),
-          method: v["m" + i].trim(),
-          note: "",
-          parent: "",
-          split: [],
-          deleted: false,
-          stamp: Date.now(),
-        };
-        check(entry.fen > 0, "请输入正数金额");
-        if (duplicate(next, entry)) repeated = true;
-        next.push(entry);
-      });
-      if (repeated && !confirm("发现相同账目，仍要保存吗？")) return;
-      await save({ records: next });
-      date = next.at(-1).date;
-      page = 0;
-      drafts = [];
-      finish("已记好");
-      celebrate(profile);
-    },
-  );
-}
 function advanced() {
   formPage(
     "组合筛选",
@@ -1801,6 +1851,7 @@ async function extra(a, v, r) {
         date: today(),
       });
     case "security":
+      check(!book.migrationPending, "请先备份并完成升级");
       return security();
     case "lock":
       return lockNow();
@@ -1813,9 +1864,23 @@ async function extra(a, v, r) {
       return finish("已记录保存日期");
     case "health":
       validate(book.records);
+      const space = await navigator.storage?.estimate?.().catch(() => null);
+      const disk = await load();
+      check(
+        disk.revision === book.revision &&
+          JSON.stringify(disk.records) === JSON.stringify(book.records),
+        "存储内容已变化，请重新打开",
+      );
+
       return modal(
         "备份检查",
-        "<p>" +
+        "<p>数据健康中心 · 已从磁盘回读账目与附件" +
+          (space?.quota
+            ? " · 此站点可用约 " +
+              Math.floor((space.quota - space.usage) / 1048576) +
+              " MB"
+            : "") +
+          "</p><p>" +
           health() +
           "</p><p>当前 " +
           book.records.length +
@@ -1852,6 +1917,9 @@ async function extra(a, v, r) {
         "<p>每个记账日保留最后一次账目变动。较短的保留期会在下次记账清理过期副本。</p>" +
           tabs("keep", { 7: "7 天", 30: "30 天" }, String(book.keep || 30)) +
           line("rollback", "rotate-ccw", "撤销上一次账目变动") +
+          ((await load("before14")).revision
+            ? line("before14", "book-heart", "恢复 14.0 升级前的账目")
+            : "") +
           line("upgrade", "book-heart", "恢复 11.0 升级前的账目") +
           ((await load("beforeUpdate")).revision
             ? line("prior", "book-heart", "最近一次手动更新前的账目")
@@ -1892,11 +1960,14 @@ async function extra(a, v, r) {
       const state = await builds("versions");
       return modal(
         "版本记录",
-        "<h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+        (profile.workMode
+          ? ""
+          : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
+          "<h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
           line(
             "layout",
             "rotate-ccw",
-            classic ? "切回 13.0 手账" : "回退到 11.0 经典布局",
+            classic ? "切回 14.0 手账" : "回退到 11.0 经典布局",
             "保留当前数据与加密保护",
           ) +
           (state.previous
@@ -1937,25 +2008,8 @@ async function extra(a, v, r) {
     case "smart":
       return smart();
     case "parse":
-      drafts = $("#sentence").dataset.receipt
-        ? [ticketDraft($("#sentence").value)]
-        : parseLines($("#sentence").value, today(), shift(today(), -1));
-      check(drafts.length && drafts.length <= 50, "请输入 1 到 50 条记录");
-      return review();
-    case "omit": {
-      const values = Object.fromEntries(new FormData($("#sheet")));
-      drafts = drafts
-        .map((d, i) => ({
-          ...d,
-          item: values["i" + i],
-          method: values["m" + i],
-          type: values["k" + i],
-          date: values["d" + i],
-          amount: values["n" + i],
-        }))
-        .filter((d, i) => i !== +v);
-      return drafts.length ? review() : smart();
-    }
+    case "omit":
+      return intake.handle(a, v);
     case "plans":
       return plans();
     case "use": {
@@ -1984,7 +2038,7 @@ async function extra(a, v, r) {
     case "avatar":
       return preferences({ [a]: +v });
     case "disable":
-      return preferences({ hideCat: !profile.hideCat });
+      return preferences({ hideCat: !(profile.hideCat || profile.workMode) });
     case "quiet":
       return preferences({ quiet: !profile.quiet });
     case "letter":
@@ -2022,7 +2076,11 @@ document.addEventListener(
   (e) => {
     if (!swipe) return;
     const t = e.changedTouches[0];
-    if (swipe.x - t.clientX > 60 && Math.abs(swipe.y - t.clientY) < 35) {
+    if (
+      !dialog.open &&
+      swipe.x - t.clientX > 60 &&
+      Math.abs(swipe.y - t.clientY) < 35
+    ) {
       const id = swipe.key.slice(4);
       modal(
         "快捷操作",

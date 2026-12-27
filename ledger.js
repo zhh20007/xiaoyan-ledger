@@ -122,14 +122,26 @@ const sizes = new WeakMap();
 // Entries are replaced on edits. Count encoded bytes once per immutable row,
 // including trash, to leave room for the encrypted envelope and base64.
 export function ensureBackupFits(records, profile) {
-  let size = utf.encode(JSON.stringify(profile)).length + records.length + 256;
+  const gifts = profile?.gifts || [];
+  let size =
+    utf.encode(
+      JSON.stringify(gifts.length ? { ...profile, gifts: [] } : profile),
+    ).length +
+    records.length +
+    gifts.length +
+    256;
+  for (const gift of gifts) {
+    if (!sizes.has(gift))
+      sizes.set(gift, utf.encode(JSON.stringify(gift)).length);
+    size += sizes.get(gift);
+  }
   for (const r of records) {
     if (!sizes.has(r)) sizes.set(r, utf.encode(JSON.stringify(r)).length);
     size += sizes.get(r);
   }
   check(
     size < 39_300_000,
-    "将超出 50 MB 备份上限。请先备份，再从原账移除不需要的照片。",
+    "将超出 50 MB 备份上限。请先备份，再整理不需要的票据或礼物。",
   );
 }
 const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -155,7 +167,7 @@ export async function derive(pass, salt, iterations) {
     ["encrypt", "decrypt"],
   );
 }
-export async function backup(records, pass, profile) {
+export async function backup(records, pass, profile, scope = "full") {
   check(pass.length >= 8, "密码至少 8 位，请妥善保管");
   const salt = crypto.getRandomValues(new Uint8Array(16)),
     iv = crypto.getRandomValues(new Uint8Array(12));
@@ -164,23 +176,25 @@ export async function backup(records, pass, profile) {
     await derive(pass, salt, 600000),
     utf.encode(
       JSON.stringify({
-        version: profile ? 13 : 11,
+        version: profile ? 14 : 11,
+        scope,
         records: validate(records),
         profile,
       }),
     ),
   );
   return JSON.stringify({
-    format: profile ? "XY13" : "XY11",
+    format: profile ? "XY14" : "XY11",
     salt: encode(salt),
     iv: encode(iv),
     data: encode(new Uint8Array(data)),
   });
 }
-export async function read(text, pass, full = false) {
+export async function read(text, pass, full = false, scope = "full") {
   let o = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const sealed14 = o.format === "XY14";
   const legacy = o.__encrypted === true;
-  if (legacy || ["XY10", "XY11", "XY12", "XY13"].includes(o.format)) {
+  if (legacy || ["XY10", "XY11", "XY12", "XY13", "XY14"].includes(o.format)) {
     try {
       let key = await derive(
         pass,
@@ -198,8 +212,10 @@ export async function read(text, pass, full = false) {
     }
   }
   check(
-    [3, 10, 11, 12, 13].includes(o.version) && Array.isArray(o.records),
-    "请选择小妍账本 9 至 13 的备份文件",
+    (o.version === 14 ? sealed14 && o.scope === scope : scope === "full") &&
+      [3, 10, 11, 12, 13, 14].includes(o.version) &&
+      Array.isArray(o.records),
+    "文件用途不符，请检查是否选择了完整备份、分区备份或礼物",
   );
   const records = validate(
     o.version === 3
@@ -215,6 +231,12 @@ export async function read(text, pass, full = false) {
 }
 export function checkedProfile(p) {
   const {
+    gifts = [],
+    opened = [],
+    room = -1,
+    decor = 0,
+    large = false,
+    workMode = false,
     plans = [],
     birthday = "",
     anniversary = "",
@@ -229,6 +251,51 @@ export function checkedProfile(p) {
     seasons = false,
     care = true,
   } = p;
+  const ids = new Set();
+  check(Array.isArray(gifts) && gifts.length <= 500);
+  for (const g of gifts) {
+    check(
+      g &&
+        typeof g.id === "string" &&
+        /^[a-f0-9-]{36}$/i.test(g.id) &&
+        !ids.has(g.id) &&
+        typeof g.title === "string" &&
+        g.title.length <= 50 &&
+        typeof g.text === "string" &&
+        g.text.length <= 4000 &&
+        (g.date === "" || validDate(g.date)) &&
+        typeof g.when === "string" &&
+        g.when.length <= 20 &&
+        Number.isInteger(g.cover) &&
+        g.cover >= 0 &&
+        g.cover < 6 &&
+        Number.isInteger(g.pose) &&
+        g.pose >= 0 &&
+        g.pose < 10 &&
+        typeof g.photo === "string" &&
+        g.photo.length <= 550000 &&
+        (!g.photo ||
+          /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(g.photo)) &&
+        typeof g.audio === "string" &&
+        g.audio.length <= 4000100 &&
+        (!g.audio ||
+          /^data:audio\/(mpeg|mp4|webm|wav|x-wav|ogg|aac|x-m4a);base64,[a-zA-Z0-9+/]+={0,2}$/.test(
+            g.audio,
+          )),
+      "礼物格式有误",
+    );
+    ids.add(g.id);
+  }
+  check(
+    Array.isArray(opened) &&
+      opened.every((id) => ids.has(id)) &&
+      Number.isInteger(room) &&
+      room >= -1 &&
+      room < 6 &&
+      Number.isInteger(decor) &&
+      decor >= 0 &&
+      decor < 6,
+  );
   check(closes && typeof closes === "object" && !Array.isArray(closes));
   for (const [d, c] of Object.entries(closes)) {
     check(
@@ -287,6 +354,12 @@ export function checkedProfile(p) {
       ["auto", "sun", "rain", "snow"].includes(weather),
   );
   return {
+    gifts,
+    opened,
+    room,
+    decor,
+    large: !!large,
+    workMode: !!workMode,
     plans,
     birthday,
     anniversary,

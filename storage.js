@@ -19,36 +19,119 @@ export const lock = () => {
   secret = null;
   location.reload();
 };
-// Keep immutable image bytes in separate buffers so editing one entry doesn't re-encode
-// every receipt. Both the reference and image belong to the same transaction.
-const imageCache = new WeakMap();
-async function pack(value, key = secret, s = salt) {
-  if (!value.records.some((r) => r.photo)) return seal(value, key, s);
-  const images = [],
-    records = [];
-  for (const r of value.records) {
-    if (!r.photo) {
-      records.push(r);
-      continue;
+// Snapshot manifests share immutable pages. Random references never contain row names.
+let currentTokens = new Set();
+const areas = ["entries", "receipts", "private", "gifts"];
+const cache = areas.map(() => new WeakMap());
+const stores = ["book", "history", ...areas];
+function fetchParts(area, ids) {
+  if (!ids.length) return Promise.resolve([]);
+  const store = db.transaction(area).objectStore(area);
+  return Promise.all(
+    ids.map(
+      (id) =>
+        new Promise((resolve, reject) => {
+          const req = store.get(id);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        }),
+    ),
+  );
+}
+async function encodeBook(value, key = secret, s = salt) {
+  const parts = [],
+    refs = areas.map(() => []),
+    remember = [];
+  const { records, profile, ...head } = value;
+  async function part(i, payload, identity, rows) {
+    const prior = cache[i].get(identity);
+    let token =
+      prior &&
+      currentTokens.has(prior.token) &&
+      prior.key === key &&
+      prior.area === i &&
+      prior.rows?.length === rows?.length &&
+      (!rows || rows.every((v, j) => prior.rows[j] === v))
+        ? prior.token
+        : null;
+    if (!token) {
+      token = crypto.randomUUID();
+      parts.push([areas[i], token, await seal({ token, payload }, key, s)]);
+      remember.push(() =>
+        cache[i].set(identity, { token, key, area: i, rows }),
+      );
     }
-    let image = imageCache.get(r);
-    if (!image || image.key !== key || image.source !== r.photo) {
-      const token = crypto.randomUUID(),
-        iv = random(12);
-      const bytes = key
-        ? await crypto.subtle.encrypt(
-            { name: "AES-GCM", iv, additionalData: utf.encode(token) },
-            key,
-            utf.encode(r.photo),
-          )
-        : utf.encode(r.photo).buffer;
-      image = { key, source: r.photo, token, bytes, iv };
-      imageCache.set(r, image);
-    }
-    records.push({ ...r, photo: { token: image.token, index: images.length } });
-    images.push({ bytes: image.bytes, iv: image.iv });
+    refs[i].push(token);
+    return token;
   }
-  return { ...(await seal({ ...value, records }, key, s)), images };
+  const jobs = [];
+  for (let j = 0; j < records.length; j += 128) {
+    const group = records.slice(j, j + 128);
+    jobs.push(
+      part(
+        0,
+        group.map((r) => (r.photo ? { ...r, photo: null } : r)),
+        group[0],
+        group,
+      ),
+    );
+  }
+  const photos = [];
+  for (const [j, r] of records.entries())
+    if (r.photo) {
+      photos.push(j);
+      jobs.push(part(1, r.photo, r));
+    }
+  if (profile) {
+    const copy = profile.gifts?.length ? { ...profile, gifts: [] } : profile;
+    jobs.push(part(2, copy, profile));
+    for (const gift of profile.gifts || []) jobs.push(part(3, gift, gift));
+  }
+  // Keep reference order stable even when encryption finishes out of order.
+  const ordered = await Promise.all(jobs),
+    n = Math.ceil(records.length / 128);
+  refs[0] = ordered.slice(0, n);
+  refs[1] = ordered.slice(n, n + photos.length);
+  refs[3] = ordered.slice(n + photos.length + 1);
+  const root = await seal({ ...head, photos, refs }, key, s);
+  const raw = { ...root, layout: 14, links: refs };
+  return { raw, parts, remember };
+}
+function persist(tx, batch) {
+  for (const [area, id, data] of batch.parts)
+    tx.objectStore(area).put(data, id);
+}
+async function unpack(raw, key = secret, staged = null) {
+  if (raw?.layout !== 14) return legacy(raw, key);
+  const { links, layout, ...payload } = raw;
+  const head = await unseal(payload, key);
+  if (head.locked) return head;
+  const { photos, refs, ...value } = head;
+  check(
+    JSON.stringify(links) === JSON.stringify(refs),
+    "快照索引损坏，请保留网站数据",
+  );
+  const [pages, images, settings, gifts = []] = await Promise.all(
+    refs.map(async (ids, i) => {
+      const data = staged
+        ? ids.map((id) => staged.get(id))
+        : await fetchParts(areas[i], ids);
+      return Promise.all(
+        data.map(async (piece, j) => {
+          const part = await unseal(piece, key);
+          check(part && part.token === ids[j], "快照缺少数据，请从备份恢复");
+          return part.payload;
+        }),
+      );
+    }),
+  );
+  value.records = pages.flat();
+  photos.forEach((pos, i) => {
+    value.records[pos].photo = images[i];
+  });
+  if (settings.length) value.profile = settings[0];
+  if (gifts.length) value.profile.gifts = gifts;
+  return value;
 }
 async function seal(value, key, s) {
   if (!key) return value;
@@ -60,7 +143,7 @@ async function seal(value, key, s) {
   );
   return { iv, data, salt: s, revision: value.revision, locked: true };
 }
-async function unpack(raw, key = secret) {
+async function legacy(raw, key = secret) {
   if (!raw?.images) return unseal(raw, key);
   const { images, ...payload } = raw;
   const value = await unseal(payload, key);
@@ -79,13 +162,6 @@ async function unpack(raw, key = secret) {
         : bytes,
     );
     r.photo = source;
-    imageCache.set(r, {
-      key: payload.locked ? key : null,
-      token,
-      source,
-      bytes,
-      iv,
-    });
   }
   return value;
 }
@@ -114,8 +190,12 @@ function get(key) {
 }
 export async function openLedger() {
   db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open("xiaoyan-ledger", 3);
+    const req = indexedDB.open("xiaoyan-ledger", 5);
     req.onupgradeneeded = () => {
+      for (const area of areas)
+        if (!req.result.objectStoreNames.contains(area))
+          req.result.createObjectStore(area);
+
       if (!req.result.objectStoreNames.contains("book"))
         req.result.createObjectStore("book");
       if (req.result.objectStoreNames.contains("history")) return;
@@ -134,11 +214,11 @@ export async function openLedger() {
     };
     req.onerror = () => reject(Error("账本打开失败，请保留网站数据"));
   });
-  const b = await load();
+  const source = await get("current");
+  const b = (await unpack(source)) ?? empty();
   if (!b.locked) {
     validate(b.records);
-    if (b.revision && !b.version12)
-      return commit({ ...b, version12: true }, false, "upgrade");
+    if (b.revision && source.layout !== 14) return migrate(b);
   }
   return b;
 }
@@ -153,7 +233,47 @@ export async function unlock(pass) {
   validate(b.records);
   secret = key;
   salt = raw.salt;
-  return b;
+  try {
+    return raw.layout === 14 ? b : await migrate(b);
+  } catch (e) {
+    secret = null;
+    throw e;
+  }
+}
+async function migrate(b) {
+  const next = { ...b, revision: b.revision + 1, version12: true };
+  const batch = await encodeBook(next);
+  const staged = new Map(batch.parts.map(([, id, data]) => [id, data]));
+  const copy = await unpack(
+    structuredClone(batch.raw),
+    secret,
+    structuredClone(staged),
+  );
+  validate(copy.records);
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check(
+    equal(next.records, copy.records) &&
+      equal(next.profile, copy.profile) &&
+      Object.keys(next).every(
+        (k) => k === "records" || k === "profile" || equal(next[k], copy[k]),
+      ),
+    "升级比对未通过，已保留原账",
+  );
+  try {
+    await transaction(b.revision, (store, h, before, tx) => {
+      persist(tx, batch);
+      store.put(before, "before14");
+      if (!b.version12) store.put(before, "upgrade");
+      store.put(batch.raw, "current");
+    });
+  } catch (e) {
+    if (e.name === "QuotaExceededError")
+      return { ...b, migrationPending: true };
+    throw e;
+  }
+  currentTokens = new Set(batch.raw.links.flat());
+  batch.remember.forEach((f) => f());
+  return next;
 }
 export function historyDays() {
   return new Promise((resolve, reject) => {
@@ -181,12 +301,16 @@ export async function restoreDay(day) {
 }
 function transaction(rev, write) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["book", "history"], "readwrite"),
+    const tx = db.transaction(stores, "readwrite"),
       s = tx.objectStore("book"),
       h = tx.objectStore("history"),
       req = s.get("current");
     tx.onabort = () =>
-      reject(Error("未保存，请检查剩余空间，保留当前页面再试"));
+      reject(
+        Object.assign(Error("未保存，请检查剩余空间，保留当前页面再试"), {
+          name: tx.error?.name || "AbortError",
+        }),
+      );
     tx.oncomplete = () => resolve();
     req.onsuccess = () => {
       const before = req.result;
@@ -195,15 +319,18 @@ function transaction(rev, write) {
         tx.abort();
         return;
       }
-      write(s, h, before);
+      write(s, h, before, tx);
     };
   });
 }
 export async function commit(next, snapshot = false, reason = "change") {
+  check(!next.migrationPending, "请先导出备份，腾出空间后重开账本");
   validate(next.records);
   const b = { ...next, revision: next.revision + 1, version12: true };
-  const raw = await pack(b);
-  await transaction(next.revision, (s, h, before) => {
+  const batch = await encodeBook(b),
+    raw = batch.raw;
+  await transaction(next.revision, (s, h, before, tx) => {
+    persist(tx, batch);
     if (snapshot && before) s.put(before, "previous");
     if (reason === "upgrade" && before) s.put(before, "upgrade");
     if (reason === "beforeUpdate" && before) s.put(before, "beforeUpdate");
@@ -221,28 +348,87 @@ export async function commit(next, snapshot = false, reason = "change") {
     }
     s.put(raw, "current");
   });
+  currentTokens = new Set(batch.raw.links.flat());
+  batch.remember.forEach((f) => f());
+  if (batch.parts.length) scheduleCleanup();
   return b;
 }
+// Collect only unreachable pages, in a transaction excluding all writers.
+let cleanup;
+function scheduleCleanup() {
+  clearTimeout(cleanup);
+  cleanup = setTimeout(() => {
+    try {
+      const tx = db.transaction(stores, "readwrite");
+      const used = new Set();
+      let pending = 2;
+      for (const name of ["book", "history"]) {
+        const r = tx.objectStore(name).getAll();
+        r.onsuccess = () => {
+          for (const item of r.result)
+            for (const id of (name === "book"
+              ? item
+              : item.book
+            ).links?.flat() || [])
+              used.add(id);
+          if (--pending) return;
+          for (const area of areas) {
+            const store = tx.objectStore(area),
+              keys = store.getAllKeys();
+            keys.onsuccess = () => {
+              for (const k of keys.result) if (!used.has(k)) store.delete(k);
+            };
+          }
+        };
+      }
+    } catch {}
+  }, 4000);
+}
 export async function protect(book, pass) {
+  check(!book.migrationPending, "请先完成升级");
   check(pass.length >= 8, "至少输入 8 位密码");
   const s = random(16),
     key = await derive(pass, s, 600000),
     next = { ...book, revision: book.revision + 1, version12: true };
-  const now = await pack(next, key, s);
-  validate((await unpack(now, key)).records);
+  const batches = [];
+  async function repack(b) {
+    const batch = await encodeBook(b, key, s);
+    batches.push(batch);
+    return batch.raw;
+  }
+  const now = await repack(next);
+  validate(
+    (
+      await unpack(
+        now,
+        key,
+        new Map(batches[0].parts.map(([, id, v]) => [id, v])),
+      )
+    ).records,
+  );
   const others = [],
     past = [];
-  for (const name of ["previous", "upgrade", "undo", "beforeUpdate"]) {
+  for (const name of [
+    "previous",
+    "upgrade",
+    "undo",
+    "beforeUpdate",
+    "before14",
+  ]) {
     const old = await get(name);
-    if (old) others.push([name, await pack(await unpack(old), key, s)]);
+    if (old) others.push([name, await repack(await unpack(old))]);
   }
   for (const d of await historyDays())
-    past.push({ day: d, book: await pack(await restoreDay(d), key, s) });
-  await transaction(book.revision, (store, h) => {
+    past.push({ day: d, book: await repack(await restoreDay(d)) });
+  await transaction(book.revision, (store, h, before, tx) => {
+    for (const area of areas) tx.objectStore(area).clear();
+    for (const batch of batches) persist(tx, batch);
     store.put(now, "current");
     for (const [name, value] of others) store.put(value, name);
     for (const entry of past) h.put(entry);
   });
+  currentTokens = new Set(now.links.flat());
+  batches[0].remember.forEach((f) => f());
   secret = key;
   salt = s;
   signal?.postMessage("lock");

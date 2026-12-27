@@ -179,12 +179,13 @@ export function desk({
             })
             .join("") +
           (balanced(c)
-            ? !profile.hideCat && d === today()
+            ? !profile.workMode && !profile.hideCat && d === today()
               ? '<div class="mail closing">' +
                 cat(5) +
                 '<div aria-hidden="true" class="booklet">♥</div>' +
                 "<h3>账本合上啦，今天辛苦了。</h3>" +
                 btn("letter", "拆一封下班信", "text") +
+                btn("world:goodnight", "小猫送来的信", "text") +
                 "</div>"
               : "<p>日结已对平</p>"
             : "<p>差额已保存，请复核。</p>" +
@@ -592,7 +593,7 @@ export function desk({
           "换手机助手",
           "<h3>旧手机</h3><p>先生成加密文件，确认已保存到设备外。保留原入口和数据。</p>" +
             line("export", "download", "① 生成备份") +
-            "<h3>新手机</h3><p>从主屏幕账本进入。含私信或纪念日时，先设置本机密码。已有账目请先备份。</p>" +
+            "<h3>新手机</h3><p>从主屏幕账本进入。含礼物、私信或纪念日时，先设置本机密码。已有账目请先备份。</p>" +
             line("verify", "shield-check", "② 试读并核对笔数、金额") +
             line("import", "upload", "③ 查看差异，再确认替换") +
             "<p>导入后核对押金、票据和历史日结，确认无误后再停用旧机。两台设备不会同步。</p>",

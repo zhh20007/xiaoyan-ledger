@@ -71,6 +71,9 @@ export function mood(p, s, h) {
   if (h < 6 || h >= 21) return 5;
   if (h < 9) return 0;
   if (h >= 11 && h < 14) return 2;
+  if (h >= 14 && h < 17) return 5;
+  if (p.weather === "rain") return 7;
+  if (h >= 19) return 9;
   return p.theme || 9;
 }
 export function dates(p, s) {
@@ -155,7 +158,13 @@ export function decorate(p, s) {
     .trim();
 }
 export function celebrate(p) {
-  if (p.quiet || p.hideCat) return;
+  if (
+    p.quiet ||
+    p.hideCat ||
+    p.workMode ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
   const el = document.createElement("div");
   el.className = "yay";
   el.innerHTML =

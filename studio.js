@@ -114,7 +114,7 @@ export function companions({
                 x +
                 (!profile.seasons && profile.theme === i ? " ✓" : "") +
                 "</strong>",
-              "swatch t" + i,
+              "swatch scene t" + i,
             ),
           )
           .join("") +
