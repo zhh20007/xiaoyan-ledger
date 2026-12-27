@@ -1,5 +1,5 @@
 // PP-OCRv4 runs in an isolated, short-lived worker. No images leave this device.
-importScripts("./lib/ocr/ort.wasm.min.js");
+importScripts("./lib/ocr/ort.wasm.min.js", "./document-scan.js");
 const root = new URL("./lib/ocr/", self.location.href).href;
 ort.env.wasm.wasmPaths = root;
 ort.env.wasm.numThreads = 1;
@@ -170,22 +170,26 @@ function group(found) {
   }
   return lines.map((l) => l.sort((a, b) => a.x - b.x));
 }
-self.onmessage = async ({ data: { image, rotate } }) => {
-  let img = image;
+self.onmessage = async ({ data: { image, rotate, original } }) => {
+  let crop,
+    source = image,
+    img = image;
   function turn(degrees) {
     const side = degrees % 180 !== 0;
     const canvas = new OffscreenCanvas(
-      side ? image.height : image.width,
-      side ? image.width : image.height,
+      side ? source.height : source.width,
+      side ? source.width : source.height,
     );
     const ctx = canvas.getContext("2d");
     ctx.translate(canvas.width / 2, canvas.height / 2);
     ctx.rotate((degrees * Math.PI) / 180);
-    ctx.drawImage(image, -image.width / 2, -image.height / 2);
+    ctx.drawImage(source, -source.width / 2, -source.height / 2);
     return canvas;
   }
   try {
     self.postMessage({ progress: 4 });
+    if (!original) crop = paperCrop(image);
+    if (crop) source = img = crop.canvas;
     const detector = await session(await readModel("det"));
     let rotation = rotate || 0;
     if (rotation) img = turn(rotation);
@@ -198,6 +202,12 @@ self.onmessage = async ({ data: { image, rotate } }) => {
     ) {
       rotation = 90;
       img = turn(rotation);
+      regions = await detect(img, detector);
+    }
+    if (crop && regions.length < 2) {
+      crop = null;
+      source = image;
+      img = rotation ? turn(rotation) : image;
       regions = await detect(img, detector);
     }
     await detector.release();
@@ -284,8 +294,16 @@ self.onmessage = async ({ data: { image, rotate } }) => {
     await model.release();
     self.postMessage({
       lines: group(found),
+      adjusted: crop
+        ? await img.convertToBlob({ type: "image/jpeg", quality: 0.78 })
+        : null,
       rotation,
       quality:
+        (crop
+          ? "已自动裁边" +
+            (crop.angle ? "并纠偏 " + Math.abs(crop.angle) + "°" : "") +
+            "。"
+          : "") +
         (soft > regions.length * 0.55 ? "图像可能模糊，请对照原图。" : "") +
         (corrected ? "已校正局部阴影。" : "") +
         (found.some((r) => r.score < 0.7) ? "部分文字置信度较低。" : ""),

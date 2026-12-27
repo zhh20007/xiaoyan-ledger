@@ -111,28 +111,105 @@ export function ticketDraft(raw) {
   const date = dates.size === 1 ? [...dates][0] : "";
   const [value, label] = extract(lines, road);
   const refund = /退.*(?:押金|保证金)|(?:押金|保证金).*退/.test(text);
+  const failed =
+    /交易关闭|支付失败|交易失败|付款失败|已取消|已撤销|转账失败|待付款|等待付款|未支付|待收款|等待对方收款|待对方确认|转账中/.test(
+      text,
+    );
   const reversal =
     refund ||
-    /退款|退回|冲红|退票|退货|(?:^|[¥:金额付收计])\s*[−-]\s*¥?\s*\d/m.test(
+    /退款|退回|冲红|退票|退货|退还|已退|已撤回/.test(
       text.replace(
         /(?:不得|不允许|不可|不支持|禁止)(?:单程)?(?:退票|退款|退货)/g,
         "",
       ),
     );
-  const amount = reversal ? "" : value;
+  const channels = [
+    ...new Set(text.match(/微信|支付宝|现金|银行转账|银行卡/g) || []),
+  ];
+  const wallet = channels.filter((x) => x === "微信" || x === "支付宝");
+  const method =
+    wallet.length === 1
+      ? wallet[0]
+      : channels.length === 1
+        ? channels[0]
+        : "未标注";
   const income =
-    /收款成功|微信收款|已到账|收款金额|收到转账|转账已收款|转入成功/.test(text);
-  const expense =
-    travel ||
-    /实付|付款成功|支付成功|已支付|扣款成功|已转出|转账给|向对方转账/.test(
+    /收款成功|微信收款|已到账|收款金额|收到转账|转账已收款|转入成功|实收|^已收款$/m.test(
       text,
     );
+  const expense =
+    !!travel ||
+    /实付|付款成功|支付成功|已支付|扣款成功|已转出|转账给|向对方转账|转出成功/.test(
+      text,
+    );
+  const signed = lines
+    .map((l) =>
+      l.match(
+        /^(?:¥\s*)?([+−-])\s*¥?\s*((?:\d{1,3}(?:,\d{3})+|\d{1,8})(?:\.\d{1,2})?)\s*元?$/,
+      ),
+    )
+    .filter(Boolean);
+  const sign = signed.length === 1 ? signed[0][1] : "";
+  const explicit =
+    sign &&
+    wallet.length === 1 &&
+    /成功|到账|已收款|已支付|转账|交易详情|账单详情/.test(text);
+  const signedAmount = explicit
+    ? Number(signed[0][2].replaceAll(",", "")).toFixed(2)
+    : "";
+  const conflict =
+    signed.length > 1 ||
+    !!(sign && !explicit) ||
+    !!(signedAmount && value && signedAmount !== value) ||
+    !!(sign && (sign === "+" ? expense : income)) ||
+    /(?:¥|:|金额|付|收|计)\s*[−-]\s*¥?\s*\d/.test(text);
+  const blocked = failed || reversal || conflict;
+  const amount = blocked ? "" : value || signedAmount;
   const type =
-    reversal || !amount || income === !!expense
+    blocked || !amount || (income && expense)
       ? ""
       : income
         ? "income"
-        : "expense";
+        : expense
+          ? "expense"
+          : explicit
+            ? sign === "+"
+              ? "income"
+              : "expense"
+            : "";
+  const times = [
+    ...new Set(
+      Array.from(
+        text.matchAll(
+          /(?:^|[^\d])([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?(?!\d)/gm,
+        ),
+        (m) => m[1] + ":" + m[2],
+      ),
+    ),
+  ];
+  const prices = [];
+  for (const [i, l] of lines.entries()) {
+    for (const hit of l.matchAll(
+      /原价|订单金额|优惠金额|优惠|立减|折扣|实付金额|实付|实收金额|实收|实际支付|支付金额|收款金额|转账金额|退款金额|应付金额|应付/g,
+    )) {
+      const tail = l.slice(hit.index + hit[0].length).replace(/^\s*:?\s*/, "");
+      const n = (tail || lines[i + 1] || "").match(money)?.[1];
+      if (n)
+        prices.push({
+          label: hit[0],
+          amount: Number(n.replaceAll(",", "")).toFixed(2),
+        });
+    }
+  }
+  const reason = failed
+    ? "交易未完成或已取消，请勿直接入账"
+    : reversal
+      ? "疑似退款，请核对原交易"
+      : conflict
+        ? "金额或方向存在冲突，请手动核对"
+        : signedAmount
+          ? "支付平台带符号金额"
+          : label;
   const item =
     text
       .match(
@@ -143,17 +220,17 @@ export function ticketDraft(raw) {
     (/发票/.test(text) ? "发票" : "其他");
   return {
     receipt: true,
-    line: reversal ? "疑似退款或负数，请手动核对" : label,
+    line: reason,
+    prices: prices.slice(0, 10),
+    blocked,
+    time: times.length === 1 ? times[0] : "",
     amount,
     date,
     type,
     item,
-    method: text.match(/微信|支付宝|现金|银行转账|银行卡/)?.[0] || "未标注",
+    method,
     refund,
     unclear:
-      !amount ||
-      !date ||
-      !type ||
-      !/微信|支付宝|现金|银行转账|银行卡/.test(text),
+      !amount || !date || !type || method === "未标注" || item === "其他",
   };
 }

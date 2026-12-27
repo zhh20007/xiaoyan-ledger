@@ -86,6 +86,12 @@ export function workday({ rows, profile, idx, date, summary, modal, totals }) {
     "工作台 · " + date,
     summary(totals(day)) +
       line(
+        "queue155",
+        "shield-check",
+        "待办清单",
+        "跨日查错、漏日结、押金与模板",
+      ) +
+      line(
         "daily",
         "calendar-check",
         "核对当天收款",
@@ -107,5 +113,87 @@ export function workday({ rows, profile, idx, date, summary, modal, totals }) {
       line("plans", "calendar-days", "周期模板", plans.length + " 项待记") +
       line("gallery", "receipt-text", "票据仓库", countPhotos(rows) + " 张") +
       line("deskBills", "file-spreadsheet", "导入账单核对"),
+  );
+}
+export function queue155({ rows, profile, idx, modal, money }, value) {
+  const now = today();
+  const days = [
+    ...new Set([...Object.keys(profile.closes), ...idx.days.keys()]),
+  ]
+    .filter((d) => d <= now && !balanced(profile.closes[d]))
+    .sort()
+    .reverse();
+  const alerts = warnings(rows);
+  const holds = deposits(rows, now).list.filter((h) => h.left > 0);
+  const plans = due(profile.plans, rows, now);
+  const groups = [days, alerts, holds];
+  const [key, offset] = value.split(":").map(Number);
+  const tab = groups[key] ? key : 0,
+    items = groups[tab];
+  const last = Math.max(0, Math.ceil(items.length / 20) - 1);
+  const page = Math.max(0, Math.min(last, offset || 0));
+  const links = items
+    .slice(page * 20, page * 20 + 20)
+    .map((item) => {
+      if (tab === 0)
+        return line(
+          "deskDay:" + item,
+          "calendar-check",
+          esc(item),
+          state(profile.closes[item]) +
+            " · " +
+            (idx.days.get(item)?.length || 0) +
+            " 笔",
+        );
+      const r = tab === 1 ? item[0] : item.r;
+      return line(
+        "row:" + r.id,
+        tab === 1 ? "shield-check" : "hand-coins",
+        esc(r.item || kinds[r.type]),
+        r.date +
+          " · " +
+          (tab === 1
+            ? item[1] + " · " + money(r.fen)
+            : "待退 " +
+              money(item.left) +
+              " · 已收 " +
+              Math.max(0, item.days) +
+              " 天"),
+      );
+    })
+    .join("");
+  modal(
+    "待办清单",
+    '<div class="launch155">' +
+      ["日结", "查错", "押金"]
+        .map((name, i) =>
+          btn(
+            "queue155:" + i,
+            name + " " + groups[i].length,
+            i === tab ? "selected" : "",
+          ),
+        )
+        .join("") +
+      "</div><p>" +
+      [
+        "有流水但未日结，或结算后有改动、差额。点日期核对。",
+        "提示仅供核对，点开原账确认后再修改。",
+        "按收取日期排列，点开原账办理退款。",
+      ][tab] +
+      "</p>" +
+      (links || '<p class="center">这一项都处理好啦</p>') +
+      (last
+        ? '<div class="launch155">' +
+          (page ? btn("queue155:" + tab + ":" + (page - 1), "上一页") : "") +
+          (page + 1) +
+          " / " +
+          (last + 1) +
+          (page < last
+            ? btn("queue155:" + tab + ":" + (page + 1), "下一页")
+            : "") +
+          "</div>"
+        : "") +
+      line("plans", "calendar-days", "周期模板", plans.length + " 项待记") +
+      btn("workday", "返回工作台", "secondary"),
   );
 }

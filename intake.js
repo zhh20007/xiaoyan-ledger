@@ -1,3 +1,4 @@
+import { hydrate } from "./storage.js";
 import { suggest } from "./assistant.js";
 import { receipt } from "./receipt.js";
 import { check, cents, kinds } from "./ledger.js";
@@ -23,7 +24,7 @@ export function createIntake({
       "一句话记账",
       '<p>可以用键盘上的麦克风口述，或一次选 1 至 8 张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
         I.upload +
-        ' 拍照或选择票据<input type="file" accept="image/*" id="photo" multiple></label><p id="scanning" role="status"></p><img hidden id="ticketPreview" alt="票据原图"><button hidden type="button" id="turnPhoto">顺时针转 90° 重识别</button><button hidden type="button" id="resetPhoto">返回文字输入</button>' +
+        ' 拍照或选择票据<input type="file" accept="image/*" id="photo" multiple></label><p id="scanning" role="status"></p><img hidden id="ticketPreview" alt="票据原图"><button hidden class="secondary" type="button" id="original151">用未裁剪原图重识别</button><button hidden type="button" id="turnPhoto">顺时针转 90° 重识别</button><button hidden type="button" id="resetPhoto">返回文字输入</button>' +
         btn("parse", "拆成待确认账目", "primary"),
     );
     const el = $("#sentence"),
@@ -32,21 +33,31 @@ export function createIntake({
       photo = $("#photo"),
       rotate = $("#turnPhoto"),
       reset = $("#resetPhoto"),
+      original = $("#original151"),
       preview = $("#ticketPreview");
     let file,
       task,
       url,
+      adjusted,
+      useOriginal = false,
       angle = 0,
       typed = "";
     onClear(() => {
       task?.abort();
       single = null;
+      if (adjusted) URL.revokeObjectURL(adjusted);
       if (url) URL.revokeObjectURL(url);
     });
     async function read(rotation) {
       task?.abort();
       task = new AbortController();
       const { signal } = task;
+      if (adjusted) {
+        URL.revokeObjectURL(adjusted);
+        adjusted = null;
+      }
+      if (url) preview.src = url;
+      original.hidden = true;
       el.value = "";
       el.placeholder = "可对照照片修改识别文字";
       el.dataset.receipt = "yes";
@@ -62,8 +73,14 @@ export function createIntake({
           },
           rotation,
           signal,
+          useOriginal,
         );
         if (signal.aborted) return;
+        if (result.adjusted) {
+          adjusted = URL.createObjectURL(result.adjusted);
+          preview.src = adjusted;
+          original.hidden = false;
+        }
         angle = result.rotation;
         el.value = result.text;
         rotate.hidden = result.engine !== "PP-OCRv4";
@@ -116,6 +133,8 @@ export function createIntake({
                 draft.line,
             });
           }
+          await hydrate(current().records);
+          if (signal.aborted) return;
           drafts = entries;
           review();
         })().catch((e) => {
@@ -132,11 +151,17 @@ export function createIntake({
       single = chosen;
       file = chosen;
       photo.value = "";
+      if (adjusted) URL.revokeObjectURL(adjusted);
       if (url) URL.revokeObjectURL(url);
       preview.hidden = file.size >= 24000000;
       if (!preview.hidden) preview.src = url = URL.createObjectURL(file);
+      useOriginal = false;
       angle = 0;
       rotate.hidden = true;
+      read(null);
+    };
+    original.onclick = () => {
+      useOriginal = true;
       read(null);
     };
     rotate.onclick = () => read((angle + 90) % 360);
@@ -146,6 +171,19 @@ export function createIntake({
     };
   }
   function review() {
+    const photos = new Set();
+    if (drafts.some((d) => d.photo))
+      for (const r of current().records)
+        if (r.photo) {
+          photos.add(r.photo);
+          for (const x of r.morePhotos || []) photos.add(x);
+        }
+    const seen = drafts.map((d) => {
+      if (!d.photo) return false;
+      const same = photos.has(d.photo);
+      photos.add(d.photo);
+      return same;
+    });
     const options = (k) =>
       Object.entries(kinds)
         .map(
@@ -169,21 +207,35 @@ export function createIntake({
               (d.unclear ? "check15" : "") +
               '">' +
               (d.photo
-                ? '<details><summary>核对原票</summary><img loading="lazy" alt="票据" src="' +
+                ? '<details class="source151" open><summary>原票 · ' +
+                  (i + 1) +
+                  " / " +
+                  drafts.length +
+                  '</summary><img loading="lazy" alt="原票 ' +
+                  (i + 1) +
+                  '" src="' +
                   esc(d.photo) +
-                  '"></details>'
+                  '"></details>' +
+                  (d.prices?.length
+                    ? '<div class="prices151">' +
+                      d.prices
+                        .map(
+                          (p) =>
+                            "<span>" +
+                            esc(p.label) +
+                            " ¥" +
+                            esc(p.amount) +
+                            "</span>",
+                        )
+                        .join("") +
+                      "</div>"
+                    : "")
                 : "") +
               "<small>" +
               (d.receipt ? "票据 · " : "原文 · ") +
               esc(d.line) +
               (d.learned ? " · 按过往同名账目推荐" : "") +
-              (d.photo &&
-              (current().records.some(
-                (r) => r.photo === d.photo || r.morePhotos?.includes(d.photo),
-              ) ||
-                drafts.slice(0, i).some((x) => x.photo === d.photo))
-                ? " · 已出现相同照片，请核对"
-                : "") +
+              (seen[i] ? " · 已出现相同照片，请核对" : "") +
               "</small>" +
               (d.refund
                 ? "<p>疑似退押金，请移除这行并从押金管理的原账退款。</p>"
@@ -220,6 +272,14 @@ export function createIntake({
               field("方式", "m" + i, d.method, "text", "required") +
               "</div>" +
               field("日期", "d" + i, d.date, "date", "required") +
+              (d.receipt
+                ? field(
+                    "交易时间 · 留空使用当前时间",
+                    "t" + i,
+                    d.time || "",
+                    "time",
+                  )
+                : "") +
               btn("omit:" + i, "移除这行", "text") +
               "</section>",
           )
@@ -240,7 +300,9 @@ export function createIntake({
             item: v["i" + i].trim(),
             fen: cents(v["n" + i]),
             date: v["d" + i],
-            time: d.time || new Date().toTimeString().slice(0, 5),
+            time:
+              (d.receipt ? v["t" + i] : d.time) ||
+              new Date().toTimeString().slice(0, 5),
             method: v["m" + i].trim(),
             note: "",
             parent: "",
@@ -252,7 +314,17 @@ export function createIntake({
           if (duplicate(next, entry)) repeated = true;
           next.push(entry);
         });
-        if (repeated && !confirm("发现相同账目，仍要保存吗？")) return;
+        if (
+          seen.some(Boolean) &&
+          !confirm("有重复的票据照片，请确认没有重复入账。仍要保存吗？")
+        )
+          return;
+        if (
+          !seen.some(Boolean) &&
+          repeated &&
+          !confirm("发现相同账目，仍要保存吗？")
+        )
+          return;
         await save({ records: next });
         saved(next.at(-1).date);
         drafts = [];
@@ -260,6 +332,25 @@ export function createIntake({
         celebrate(current().profile || {});
       },
     );
+    drafts.forEach((d, i) => {
+      if (!d.receipt) return;
+      for (const [key, missing] of Object.entries({
+        n: !d.amount,
+        k: !d.type,
+        d: !d.date,
+        i: d.item === "其他",
+        m: d.method === "未标注",
+      })) {
+        if (!missing) continue;
+        const control = $("#sheet").elements.namedItem(key + i);
+        control.classList.add("verify151");
+        control.addEventListener(
+          "input",
+          () => control.classList.remove("verify151"),
+          { once: true },
+        );
+      }
+    });
   }
   async function handle(a, v) {
     switch (a) {
@@ -288,6 +379,7 @@ export function createIntake({
             method: values["m" + i],
             type: values["k" + i],
             date: values["d" + i],
+            time: values["t" + i] ?? d.time,
             amount: values["n" + i],
           }))
           .filter((d, i) => i !== +v);

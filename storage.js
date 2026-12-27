@@ -304,6 +304,10 @@ export async function openLedger(lazy = false) {
   }
   return b;
 }
+export async function hasChanged(revision) {
+  const raw = await get("current");
+  return (raw?.revision ?? 0) !== revision || !!raw?.locked !== !!secret;
+}
 export async function load(key = "current") {
   return (await unpack(await get(key))) ?? empty();
 }

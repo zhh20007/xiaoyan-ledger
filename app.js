@@ -4,7 +4,7 @@ import { trace } from "./assistant.js";
 import { vault, countPhotos, differences } from "./vault.js";
 import { arrange, layout, together } from "./home.js";
 import { insights } from "./insights.js";
-import { workday, gallery } from "./workspace.js";
+import { queue155, workday, gallery } from "./workspace.js";
 import { world, partition, visit, conditions } from "./personal.js";
 import { deposits, state } from "./work.js";
 import { createIntake } from "./intake.js";
@@ -75,6 +75,7 @@ import {
   field,
 } from "./ui.js";
 import {
+  hasChanged,
   hydrate,
   protect,
   unlock,
@@ -560,14 +561,19 @@ function report() {
   const sorted = [...group].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   return (
     heading("收支报表", btn("date", date + " " + I["calendar-days"], "text")) +
-    "<section>" +
     (book.hide
       ? ""
-      : btn(
+      : '<div class="launch155">' +
+        btn(
           "insight:month",
-          I.sparkles + " 经营分析 · 月度与年度",
-          "secondary",
-        )) +
+          I.sparkles + "<span>月度总结<small>对比与波动</small></span>",
+        ) +
+        btn(
+          "insight:year",
+          I["calendar-days"] + "<span>年度报告<small>逐月收支</small></span>",
+        ) +
+        "</div>") +
+    '<section class="overview155">' +
     tabs("period", { 日: "按日", 周: "按周", 月: "按月", 年: "按年" }, period) +
     "<p>" +
     (period === "周"
@@ -767,7 +773,7 @@ function mine() {
       ready ? "离线资源已就绪" : "离线资源尚未就绪",
     ) +
     (waiting ? line("update", "download", "安装新版本") : "") +
-    '</section><p class="center">小妍账本 · 15.0</p>'
+    '</section><p class="center">小妍账本 · 15.5</p>'
   );
 }
 function render() {
@@ -778,6 +784,7 @@ function render() {
         (b.date + b.time).localeCompare(a.date + a.time) || b.stamp - a.stamp,
     );
     idx = indexRows(rows);
+    idx.byId = new Map(book.records.map((r) => [r.id, r]));
     idx.openCount = deposits(rows, today()).list.filter(
       (x) => x.left > 0,
     ).length;
@@ -845,7 +852,7 @@ function render() {
   if (classic && page === 3)
     main.insertAdjacentHTML(
       "afterbegin",
-      btn("layout", "返回 15.0 手账界面", "secondary"),
+      btn("layout", "返回 15.5 手账界面", "secondary"),
     );
   if (
     page === 0 &&
@@ -1166,7 +1173,7 @@ function transfer(out, verify = false) {
 async function action(key) {
   let [a, ...rest] = key.split(":"),
     v = rest.join(":"),
-    r = v ? book.records.find((x) => x.id === v) : null;
+    r = v ? idx?.byId?.get(v) : null;
   if (a === "row" && r && !book.hide) await hydrate([r]);
   if (
     [
@@ -1175,6 +1182,7 @@ async function action(key) {
       "export",
       "verify",
       "import",
+      "move155",
       "pack",
       "unpack",
       "security",
@@ -1223,7 +1231,9 @@ async function action(key) {
     book.hide &&
     [
       "workday",
+      "queue155",
       "vault15",
+      "move155",
       "pack",
       "unpack",
       "fix15",
@@ -1332,10 +1342,19 @@ async function action(key) {
           line("health", "shield-check", "磁盘回读与健康检查") +
           line("export", "download", "单文件加密备份") +
           line("verify", "upload", "验证单文件") +
+          line(
+            "move155",
+            "download",
+            "生成加密换机单包",
+            "含票据与私人空间 · 自动回读核对",
+          ) +
           line("pack", "download", "完整或增量分卷备份") +
-          line("unpack", "upload", "分卷试恢复与换机"),
+          line("unpack", "upload", "分卷试恢复与换机包核对"),
       );
     }
+    case "queue155":
+      return queue155({ rows, profile, idx, modal, money }, v);
+    case "move155":
     case "pack":
     case "unpack":
       return vault(
@@ -1710,7 +1729,10 @@ document.addEventListener("visibilitychange", async () => {
   refreshDay();
   if (document.hidden || !book || busy || dialog.open) return;
   try {
+    const previous = book;
+    if (book.locked || !(await hasChanged(book.revision))) return;
     let current = await load();
+    if (busy || book !== previous || dialog.open) return;
     if (current.locked && !book.locked) return location.reload();
     if (book.locked) return;
     if (current.revision !== book.revision) {
@@ -2204,11 +2226,11 @@ async function extra(a, v, r) {
         (profile.workMode
           ? ""
           : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
-          "<h3>15.0 · 懂你</h3><p>中文金额、日结差额线索、首页布局、经营分析、多图凭证、分卷试恢复和我们的小日子。更新后请用新版备份。</p><h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+          "<h3>15.5 · 收工</h3><p>工作台可逐项查漏，打开待核对日期、异常原账与到期模板。</p><h3>15.4 · 换机</h3><p>整套加密分卷可打包成一个迁移文件，恢复前逐卷验证。</p><h3>15.3 · 长久</h3><p>大账本快速定位，回到前台时先检查版本变化。</p><h3>15.2 · 陪你</h3><p>小猫互动、合照放映、愿望和新的拆信条件。</p><h3>15.1 · 看见</h3><p>离线裁边纠偏、支付状态核对、原票对照、月度和年度经营分析、异常追溯与图文长报。</p><h3>15.0 · 懂你</h3><p>中文金额、日结差额线索、首页布局、经营分析、多图凭证、分卷试恢复和我们的小日子。更新后请用新版备份。</p><h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
           line(
             "layout",
             "rotate-ccw",
-            classic ? "切回 15.0 手账" : "回退到 11.0 经典布局",
+            classic ? "切回 15.5 手账" : "回退到 11.0 经典布局",
             "保留当前数据与加密保护",
           ) +
           (state.previous

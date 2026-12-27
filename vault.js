@@ -126,6 +126,8 @@ export async function pack(records, profile, pass, base) {
   return [manifest, ...files];
 }
 export async function unpack(files, pass) {
+  if (files.length === 1 && files[0].name.toLowerCase().endsWith(".xymove"))
+    files = await splitMove(files[0]);
   const indices = files.filter((f) => f.name.endsWith(".xyindex"));
   check(indices.length === 1, "请只选一个索引及其全部分卷");
   const { key, parts } = await index(indices[0], pass);
@@ -184,28 +186,47 @@ export function vault(
   { book, profile, modal, formPage, previewBook, save, finish },
   mode,
 ) {
-  const out = mode === "pack";
+  const move = mode === "move155",
+    out = move || mode === "pack";
   formPage(
-    out ? "加密分卷备份" : "分卷试恢复",
-    out
-      ? '<p>首次留空，保存全部文件。增量时选择上次的索引，沿用密码，保留所有旧分卷。新索引需要与新旧分卷放在同一文件夹，不能单独恢复。请勿改名。</p><label>上次索引（可选）<input name="base" type="file" accept=".xyindex"></label>'
-      : '<p>选择一个索引和全部相关分卷。先在内存中还原并检查，确认替换前不会改动账本。</p><input name="bundle" type="file" multiple required>',
+    move ? "加密换机单包" : out ? "加密分卷备份" : "分卷试恢复",
+    move
+      ? "<p>将流水、票据、日结和私人空间一起加密。请另存密码，丢失无法找回。新手机选择「试恢复」核对后再替换，确认前保留旧手机账本。</p>"
+      : out
+        ? '<p>首次留空，保存全部文件。增量时选择上次的索引，沿用密码，保留所有旧分卷。新索引需要与新旧分卷放在同一文件夹，不能单独恢复。请勿改名。</p><label>上次索引（可选）<input name="base" type="file" accept=".xyindex"></label>'
+        : '<p>选择一个 .xymove 换机包，或一个索引和全部相关分卷。先在内存中还原并检查，确认替换前不会改动账本。</p><input name="bundle" type="file" multiple required>',
     out ? "生成并检查" : "试恢复并比对",
     async (v, f) => {
       if (out) {
-        const files = await pack(
+        let files = await pack(
           book.records,
           profile,
           v.password,
-          v.base.size ? v.base : null,
+          v.base?.size ? v.base : null,
         );
         if (!f.isConnected) return;
+        if (move) {
+          const file = bundleMove(files);
+          const proof = await unpack([file], v.password);
+          check(
+            differences(book, profile, proof).same,
+            "换机包回读不一致，请重新生成",
+          );
+          if (!f.isConnected) return;
+          files = [file];
+        }
         const links = files.map((file) => URL.createObjectURL(file));
         modal(
-          "保存 " + files.length + " 个文件",
-          "<p>已回读新生成的文件。请逐个下载，保存后用「分卷试恢复」确认完整性。" +
-            (v.base.size ? "已复用未变动的旧分卷，请保留旧文件。" : "") +
-            "</p>" +
+          move ? "换机包回读通过" : "保存 " + files.length + " 个文件",
+          (move
+            ? "<p>已核对 " +
+              book.records.length +
+              " 笔流水（含回收站）、" +
+              countPhotos(book.records) +
+              " 张票据及私人数据。请下载后重新选取文件试恢复。</p>"
+            : "<p>已回读新生成的文件。请逐个下载，保存后用「分卷试恢复」确认完整性。" +
+              (v.base?.size ? "已复用未变动的旧分卷，请保留旧文件。" : "") +
+              "</p>") +
             files
               .map(
                 (file, i) =>
@@ -220,7 +241,7 @@ export function vault(
                       " · " +
                       (file.size / 1048576).toFixed(2) +
                       " MB"
-                    : "本次索引 " + esc(file.name)) +
+                    : (move ? "下载 " : "本次索引 ") + esc(file.name)) +
                   "</a>",
               )
               .join("") +
@@ -259,4 +280,57 @@ export function vault(
     "beforebegin",
     '<label>备份密码<input type="password" name="password" autocomplete="off" minlength="8" required></label>',
   );
+}
+
+// A transport envelope only. The original encrypted index authenticates the parts.
+export function bundleMove(files) {
+  const header = bytes({
+    magic: "XYMove1",
+    files: files.map((f) => [f.name, f.size]),
+  });
+  const size = new DataView(new ArrayBuffer(4));
+  size.setUint32(0, header.length);
+  return new File(
+    [size.buffer, header, ...files],
+    "小妍换机-" + today() + ".xymove",
+  );
+}
+export async function splitMove(file) {
+  const valid = (ok) => check(ok, "换机包不完整或格式错误");
+  valid(file.size >= 5 && file.size <= 141e6);
+  const n = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
+  valid(n > 0 && n <= 131072 && n + 4 < file.size);
+  const h = JSON.parse(await file.slice(4, n + 4).text());
+  valid(
+    h?.magic === "XYMove1" &&
+      Array.isArray(h.files) &&
+      h.files.length > 1 &&
+      h.files.length <= 1025,
+  );
+  let start = 4 + n;
+  const names = new Set();
+  const files = h.files.map((entry, i) => {
+    valid(Array.isArray(entry) && entry.length === 2);
+    const [name, size] = entry;
+    valid(
+      typeof name === "string" &&
+        (i
+          ? /^[a-f0-9-]{36}\.xypart$/
+          : /^[0-9-]{10}-[a-f0-9]{8}\.xyindex$/
+        ).test(name) &&
+        !names.has(name),
+    );
+    names.add(name);
+    valid(
+      Number.isSafeInteger(size) &&
+        size > 0 &&
+        size <= 5000028 &&
+        start + size <= file.size,
+    );
+    const part = new File([file.slice(start, start + size)], name);
+    start += size;
+    return part;
+  });
+  valid(start === file.size);
+  return files;
 }

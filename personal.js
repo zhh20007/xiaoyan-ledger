@@ -38,6 +38,14 @@ export function conditions(p, started, now = new Date()) {
     }
   if (now.getDay() === 2) list.push("星期二");
   if (now.getHours() === 13 && now.getMinutes() === 14) list.push("13:14");
+  if (p.wishes?.some((w) => w.done)) list.push("心愿达成");
+  if (p.album?.length) list.push("有了合照");
+  if (
+    p.anniversary &&
+    d >= p.anniversary &&
+    Date.parse(d) - Date.parse(p.anniversary) >= 99 * 86400000
+  )
+    list.push("相伴百天");
   if (returning) list.push("久别重逢");
   return list;
 }

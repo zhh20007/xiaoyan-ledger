@@ -281,6 +281,7 @@ export async function recognize(
   progress = () => {},
   rotate = null,
   signal,
+  original = false,
 ) {
   check(file && file.size < 24000000, "请选择 24 MB 以内的票据图片");
   const img = new Image(),
@@ -314,12 +315,13 @@ export async function recognize(
           text: data.lines
             .map((row) => row.map((box) => box.text).join(" "))
             .join("\n"),
+          adjusted: data.adjusted,
           rotation: data.rotation,
           engine: "PP-OCRv4",
           quality: data.quality,
         });
       };
-      worker.postMessage({ image: bitmap, rotate }, [bitmap]);
+      worker.postMessage({ image: bitmap, rotate, original }, [bitmap]);
     });
   } catch (e) {
     signal?.throwIfAborted();
