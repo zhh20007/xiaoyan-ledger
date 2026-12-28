@@ -1,3 +1,4 @@
+import { queryLedger } from "./smart17.js";
 import { btn, esc, field, today, shift } from "./ui.js";
 import { check, totals, kinds } from "./ledger.js";
 import { balanced, deposits } from "./work.js";
@@ -92,47 +93,25 @@ export function askLedger({ form, rows, money, show, items }) {
       "q",
       "",
       "text",
-      'placeholder="例如 昨天 微信 停车费" required',
+      'placeholder="例如 上周三微信收了多少钱" required',
     ) +
-      "<p>支持今天、昨天、本月、上月、今年、收入、支出、押金及空格隔开的关键词。仅在本机匹配。</p>",
+      "<p>试试「上周三微信收了多少」「本月停车费收入」。支持日期、渠道、方向和事项，多个事项关键词用空格分隔。仅在本机匹配。</p>",
     "查流水",
     (v) => {
-      const d = today(),
-        times = new Map([
-          ["今天", d],
-          ["昨天", shift(d, -1)],
-          ["本月", d.slice(0, 7)],
-          ["上月", shift(d.slice(0, 7) + "-01", -1).slice(0, 7)],
-          ["今年", d.slice(0, 4)],
-        ]);
-      const words = v.q.trim().split(/\s+/);
-      check(words[0], "请输入查询条件");
-      const rs = rows.filter((r) =>
-        words.every((w) =>
-          times.has(w)
-            ? r.date.startsWith(times.get(w))
-            : w === "支出" || w === "收入"
-              ? kinds[r.type] === w
-              : w === "押金"
-                ? r.type === "deposit"
-                : [
-                    r.item,
-                    r.date,
-                    r.note,
-                    r.party,
-                    r.reference,
-                    r.method,
-                    kinds[r.type],
-                  ].some((s) => s?.includes(w)),
-        ),
-      );
+      const { matches: rs, prefix, method } = queryLedger(rows, v.q, today());
       const t = totals(rs);
       return show(
         "本机查询 · " + rs.length + " 笔",
         (rs.length
           ? ""
           : "<p>没有找到匹配流水，请核对日期和关键词。无法根据这些词推断其他答案。</p>") +
-          "<p>以下按整笔计算，含拆分交易的全部渠道。</p><p>收入 " +
+          "<p>" +
+          esc(prefix || "全部日期") +
+          " · " +
+          (method
+            ? esc(method) + "，拆分交易仅计算该渠道，点开可看整笔"
+            : "按整笔计算，含拆分交易的全部渠道") +
+          "</p><p>收入 " +
           money(t.income) +
           " · 支出 " +
           money(t.expense) +

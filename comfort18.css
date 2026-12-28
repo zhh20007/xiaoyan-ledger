@@ -1,0 +1,298 @@
+.comfort18 h3 {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+  color: var(--rose);
+}
+.comfort18 p {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 8px;
+}
+.comfort18 .toggle18 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 6px 0;
+}
+.toggle18 input[type="checkbox"] {
+  margin: 0;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  accent-color: var(--rose);
+}
+.times18 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.times18 input {
+  width: 100%;
+  min-width: 0;
+}
+#order18 > div {
+  display: grid;
+  grid-template-columns: 1fr 48px 48px;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+#order18 button {
+  background: var(--light);
+  color: var(--rose);
+  border-radius: 14px;
+  font-size: 20px;
+}
+#order18 button:disabled {
+  opacity: 0.45;
+}
+
+/* Let the existing room illustration show through each sky. */
+body[data-sky18="sun"] .hero {
+  background:
+    radial-gradient(ellipse at 76% 12%, var(--sun), transparent 55%),
+    linear-gradient(125deg, var(--sheet), var(--light));
+}
+body[data-sky18="rain"] .hero {
+  background: linear-gradient(
+    110deg,
+    var(--sheet) 16%,
+    color-mix(in srgb, var(--sheet) 48%, #7db3c8)
+  );
+}
+body[data-sky18="rain"] .hero:before {
+  filter: saturate(0.72) hue-rotate(15deg);
+}
+body[data-sky18="snow"] .hero {
+  background: linear-gradient(
+    130deg,
+    var(--sheet) 22%,
+    color-mix(in srgb, var(--sheet) 55%, #a1bce5)
+  );
+}
+body[data-sky18="snow"] .weather14 {
+  background:
+    radial-gradient(#fff 2px, transparent 3px) 0 0 / 37px 39px,
+    radial-gradient(#fffc 1px, transparent 2px) 4px 6px / 25px 26px;
+}
+body[data-sky18="dusk"] .hero {
+  background: linear-gradient(
+    130deg,
+    var(--sheet) 14%,
+    color-mix(in srgb, var(--sheet) 55%, #ffae74) 55%,
+    #b58cba
+  );
+}
+body[data-sky18="dusk"] .hero:before {
+  filter: sepia(0.32) saturate(1.6) hue-rotate(-20deg);
+}
+body[data-sky18="dusk"] .weather14 {
+  display: none;
+}
+body.warm18 {
+  color-scheme: dark;
+  --rose: #ffc18c;
+  --pink: #eba285;
+  --light: #51382f;
+  --paper: #211b19;
+  --sheet: #302623;
+  --hero: #6e4532;
+  --sun: #563d31;
+  --text: #fff2dd;
+  --line: #574039;
+  --muted: #d6bdae;
+  --haze: #3c2b25;
+  --curve: #ffcd86;
+  --in: #a4dbc3;
+  --out: #ffa89b;
+}
+body.warm18 .hero:before {
+  opacity: 0.64;
+}
+body.warm18 .hero {
+  background: linear-gradient(120deg, var(--sheet) 23%, var(--hero));
+}
+body.warm18 :is(.deposit, .quick .rose) {
+  --ink: var(--rose);
+  --tint: #4c372d;
+}
+body.warm18 .income {
+  --ink: var(--in);
+  --tint: #2e4840;
+}
+body.warm18 .expense {
+  --ink: var(--out);
+  --tint: #503233;
+}
+body.warm18 :is(.row, .spread) b {
+  color: var(--ink, var(--text));
+}
+body.warm18 :is(.primary, .week .selected) {
+  color: #30211b;
+}
+body.warm18:not(.classic) nav .add,
+body.warm18:not(.classic) nav .add svg {
+  background: var(--rose);
+  color: #30211b;
+}
+body.warm18 .stats {
+  background: var(--sheet);
+}
+body.warm18 .balance-caption {
+  opacity: 1;
+}
+body.warm18 .hero .balance {
+  background: linear-gradient(90deg, var(--sheet) 24%, transparent 80%);
+}
+body[data-text18="1"] {
+  --copy18: 17px;
+}
+body[data-text18="2"] {
+  --copy18: 19px;
+}
+body[data-text18="3"] {
+  --copy18: 21px;
+}
+body[data-button18="1"] {
+  --tap18: 16px;
+}
+body[data-button18="2"] {
+  --tap18: 18px;
+}
+body[data-button18="3"] {
+  --tap18: 20px;
+}
+body[data-amount18="1"] {
+  --cash18: 19px;
+}
+body[data-amount18="2"] {
+  --cash18: 21px;
+}
+body[data-amount18="3"] {
+  --cash18: 23px;
+}
+body[data-text18]:not([data-text18="0"])
+  :is(
+    p,
+    label,
+    .row span,
+    input:not([name="amount"]),
+    select,
+    textarea,
+    .hello,
+    .empty,
+    .balance-caption
+  ) {
+  font-size: var(--copy18);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+body[data-text18]:not([data-text18="0"])
+  :is(.row small, .row span small, .balance-caption) {
+  font-size: calc(var(--copy18) - 2px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body[data-button18]:not([data-button18="0"])
+  :is(
+    .quick button,
+    .launch button,
+    .tile16,
+    .primary,
+    .secondary,
+    .text,
+    .chips button,
+    .hub16,
+    .workbar button,
+    .tabs button,
+    .week b
+  ) {
+  font-size: var(--tap18);
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+}
+body[data-button18]:not([data-button18="0"]) :is(nav button, .stats span) {
+  font-size: calc(var(--tap18) - 2px);
+  overflow-wrap: anywhere;
+}
+body[data-button18]:not([data-button18="0"]) :is(.launch, .workbar) {
+  flex-wrap: wrap;
+}
+body[data-button18]:not([data-button18="0"]) :is(.launch, .workbar) button {
+  min-width: 6em;
+}
+body[data-amount18]:not([data-amount18="0"])
+  :is(.stats b, .row b, .spread b, .total b) {
+  font-size: var(--cash18);
+  overflow-wrap: anywhere;
+}
+body[data-amount18]:not([data-amount18="0"]) #editor .cash input {
+  font-size: calc(var(--cash18) + 12px);
+}
+body[data-amount18]:not([data-amount18="0"]) .stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+body:not(.classic) #editor footer {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 8px;
+}
+body.left16:not(.classic) #editor footer {
+  flex-direction: row;
+}
+body:not(.classic) #editor footer button {
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+}
+/* Move only the operator column. Keep familiar 123 / 456 / 789 digit order. */
+body.left16 #editor .keypad {
+  direction: ltr;
+}
+body.left16 #editor .keypad button:nth-child(4n) {
+  grid-column: 1;
+}
+body.left16 #editor .keypad button:nth-child(4) {
+  grid-row: 1;
+}
+body.left16 #editor .keypad button:nth-child(8) {
+  grid-row: 2;
+}
+body.left16 #editor .keypad button:nth-child(12) {
+  grid-row: 3;
+}
+body.left16 #editor .keypad button:nth-child(16) {
+  grid-row: 4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-cat18="stretch"]:not(.still) .kitty .cat {
+    animation: stretch18 7s ease-in-out infinite;
+  }
+  body[data-cat18="sleep"]:not(.still) .kitty .cat {
+    animation: breathe 8s ease-in-out infinite;
+  }
+  @keyframes stretch18 {
+    0%,
+    65%,
+    100% {
+      transform: none;
+    }
+    78% {
+      transform: rotate(-4deg) scale(1.03, 0.95);
+    }
+    90% {
+      transform: translateY(-3px) rotate(3deg);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body *,
+  body *:before,
+  body *:after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,3 +1,20 @@
+import {
+  comfortPage,
+  applyComfort,
+  manualMode,
+  watchComfort,
+  savedComfort,
+  effectiveMode,
+} from "./comfort18.js";
+import { quickPage, reminder, shortcuts } from "./quick18.js";
+import {
+  authorizeMonths,
+  monthPage,
+  pickRows,
+  markChanges,
+  proofText,
+  checkSpace,
+} from "./safety18.js";
 import { center, landing } from "./center.js";
 import { checkLinks, changeReason } from "./business.js";
 import { windowList } from "./window.js";
@@ -769,6 +786,16 @@ function mine() {
     (profile.workMode || profile.hideCat
       ? ""
       : line("together", "heart", "我们的小日子", "愿望、合照与纪念日")) +
+    line("quick18", "plus", "随手记", "快速收款、选截图、收工提醒") +
+    line(
+      "comfort18",
+      "sparkles",
+      "外观与使用习惯",
+      "字号、天气、单手与自动切换",
+    ) +
+    (!profile.workMode && !book.hide && !profile.hideCat
+      ? line("love18", "heart", "两个人的小屋", "收信、回信与共同愿望")
+      : "") +
     line("vault15", "shield-check", "数据保险箱", "分卷、增量备份与试恢复") +
     line(
       "security",
@@ -788,7 +815,7 @@ function mine() {
       "票据仓库",
       book.hide ? "已隐藏" : countPhotos(rows) + " 张",
     ) +
-    line("journal", "clock-3", "操作历史", "最近 200 次账目及日结变动") +
+    line("journal", "clock-3", "操作历史", "最近 2000 条本机变动") +
     line("deskMove", "smartphone", "换手机助手") +
     line(
       "health",
@@ -806,7 +833,7 @@ function mine() {
         ? "已确认保存于 " + book.saved
         : "建议每周保存到 iCloud 云盘",
     ) +
-    line("import", "upload", "导入账本", "支持小妍账本 9 至 14") +
+    line("import", "upload", "导入账本", "支持旧账和新版加密文件") +
     line(
       "parts",
       "shield-check",
@@ -857,7 +884,7 @@ function mine() {
       ready ? "离线资源已就绪" : "离线资源尚未就绪",
     ) +
     (waiting ? line("update", "download", "安装新版本") : "") +
-    '</section><p class="center">小妍账本 · 16.0</p>'
+    '</section><p class="center">小妍账本 · 18.0</p>'
   );
 }
 function render() {
@@ -874,6 +901,7 @@ function render() {
     ).length;
   }
   profile = checkedProfile(book.profile || { theme: book.mint ? 2 : 0 });
+  profile.workMode = effectiveMode(profile);
   decorate(
     profile.workMode
       ? { ...profile, theme: 2, seasons: false, hideCat: true, weather: "sun" }
@@ -924,8 +952,14 @@ function render() {
         line.className = "taskLine16";
         task.before(line);
         line.append(task);
-        line.insertAdjacentHTML("beforeend", btn("hub:main", "工作中心", "hub16"));
-        line.parentElement.insertAdjacentHTML("afterend", landing(profile, rows, money));
+        line.insertAdjacentHTML(
+          "beforeend",
+          btn("hub:main", "工作中心", "hub16"),
+        );
+        line.parentElement.insertAdjacentHTML(
+          "afterend",
+          landing(profile, rows, money),
+        );
       }
     }
     if (page === 2 || page === 3)
@@ -978,7 +1012,7 @@ function render() {
   if (classic && page === 3)
     main.insertAdjacentHTML(
       "afterbegin",
-      btn("layout", "返回 16.0 手账界面", "secondary"),
+      btn("layout", "返回 18.0 手账界面", "secondary"),
     );
   if (
     page === 0 &&
@@ -1013,6 +1047,8 @@ function render() {
         btn("page:" + i, I[symbols[i]] + p, page === i ? "current" : ""),
     )
     .join("");
+  applyComfort(profile);
+  checkOpening();
 }
 const remaining = (r) =>
   r.fen + rows.filter((x) => x.parent === r.id).reduce((n, x) => n + x.fen, 0);
@@ -1100,11 +1136,14 @@ function detail(r) {
 }
 async function save(change, replacing = false, reason = null) {
   await hydrate(change.records || book.records);
+  let audit;
   if (change.records && !replacing) {
     const closes = invalidate(profile.closes, book.records, change.records);
     if (closes !== profile.closes)
       change.profile = { ...(change.profile || profile), closes };
+    audit = authorizeMonths(book, profile, change);
     if (
+      !audit &&
       profile.ops?.find((x) => x.kind === "设置")?.guard &&
       changeReason(book.records, change.records, profile.closes)
     ) {
@@ -1113,11 +1152,7 @@ async function save(change, replacing = false, reason = null) {
       )?.trim();
       check(change.reason16, "未填写原因，已取消更正");
     }
-  }
-  if (replacing) {
-    change.verified = null;
-    change.baselinePhotos = null;
-  }
+  } else audit = authorizeMonths(book, profile, change);
   if (change.profile) change.profile = checkedProfile(change.profile);
   if (change.records || change.profile)
     checkLinks(
@@ -1134,6 +1169,9 @@ async function save(change, replacing = false, reason = null) {
   }
   if (change.records || reason === "closing")
     change.log = recordChanges(book, change, reason, replacing);
+  if (audit)
+    change.log = [audit, ...(change.log || book.log || [])].slice(0, 2000);
+  Object.assign(change, markChanges(book, change, replacing));
   delete change.reason16;
   book = await commit(
     { started: today(), ...book, ...change },
@@ -1147,8 +1185,10 @@ async function save(change, replacing = false, reason = null) {
       .catch(() => {});
 }
 function finish(msg) {
+  const entrySaved = msg === "已保存" && $("#editor") && !book.hide;
   close();
   render();
+  if (entrySaved) savedComfort(profile);
   toast(msg);
 }
 async function run(action) {
@@ -1238,6 +1278,9 @@ function previewBook(data, settings = null, fromFile = false) {
       "</p>" +
       (fromFile && delta.some(([k]) => k === "新增")
         ? btn("merge16", "仅补入本机没有的流水", "secondary")
+        : "") +
+      (delta.some(([, , row]) => row)
+        ? btn("pick18:0", "只恢复选中的流水和票据", "secondary")
         : "") +
       btn("replace", "确认替换账本", "primary") +
       btn("close", "取消", "secondary"),
@@ -1346,6 +1389,33 @@ async function action(key) {
   let [a, ...rest] = key.split(":"),
     v = rest.join(":"),
     r = v ? idx?.byId?.get(v) : null;
+  if (a === "comfort18") return comfortPage(profile, formPage, preferences);
+  if (["love18", "pick18", "month18", "quick18", "remind18"].includes(a)) {
+    check(!book.hide, "请先恢复金额显示");
+    if (a === "love18") {
+      check(!profile.workMode && !profile.hideCat, "请退出工作模式并显示小猫");
+      return modal(
+        "两个人的小屋",
+        '<p>小屋独立存储，可在小屋内另设密码，账本备份不包含小屋。请在小屋内单独保存。</p><a class="primary" href="./love17.html' +
+          (personalLedger ? "#personal" : "") +
+          '">进入小屋</a>',
+      );
+    }
+    if (a === "month18")
+      return monthPage({ profile, book, formPage, save, finish });
+    if (a === "quick18") return quickPage(modal);
+    if (a === "remind18") return reminder(formPage, download);
+    const handler = pickRows(
+      { book, profile, preview, modal, money, save, finish },
+      +v,
+    );
+    const f = $("#restore18");
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      run(() => handler(f));
+    };
+    return;
+  }
   if (a === "switch16" && !book.hide && !profile.workMode) {
     if (
       confirm(
@@ -1526,9 +1596,7 @@ async function action(key) {
         "<p>" +
           health() +
           "</p><p>" +
-          (book.verified
-            ? "最近文件比对一致 " + esc(book.verified)
-            : "尚未从文件比对确认") +
+          proofText(book) +
           "</p><p>票据 " +
           countPhotos(book.records) +
           " 张 · " +
@@ -1544,6 +1612,7 @@ async function action(key) {
               size(profile.gifts.map((g) => g.audio)) +
               "</p>") +
           "<small>按附件内容估算。备份包含私人空间，请在自己的设备上操作。</small>" +
+          line("month18", "lock-keyhole", "月度封账", "更正时确认并记录原因") +
           line("health", "shield-check", "磁盘回读与健康检查") +
           line("export", "download", "单文件加密备份") +
           line("verify", "upload", "验证单文件") +
@@ -1578,7 +1647,7 @@ async function action(key) {
       return preferences({ large: !profile.large });
     case "workMode":
       dailyCard = false;
-      return preferences({ workMode: !profile.workMode });
+      return preferences(manualMode(profile));
     case "journal":
       return modal("操作历史", logView(book.log));
     case "before14":
@@ -1825,13 +1894,32 @@ async function action(key) {
         },
         true,
       );
+      // Read the committed copy back, including all lazy attachments.
+      try {
+        const disk = await load();
+        check(
+          disk.revision === book.revision &&
+            !compare(disk.records, preview).length &&
+            JSON.stringify(disk.profile) === JSON.stringify(book.profile),
+        );
+      } catch {
+        close();
+        render();
+        return modal(
+          "写入后未能核实",
+          "<p>账本已写入，但无法确认磁盘内容。请保留旧设备、原文件和本机数据，暂停录入。不要再次覆盖。</p>",
+        );
+      }
       date =
         live(preview)
           .map((r) => r.date)
           .sort()
           .at(-1) || today();
       page = 0;
-      return finish(importingFile ? "导入完成" : "恢复完成");
+      return finish(
+        (importingFile ? "导入完成" : "恢复完成") +
+          " · 已回读核对流水、票据和设置",
+      );
     case "undo":
       return restore(await load("previous"));
     case "help":
@@ -1885,7 +1973,11 @@ document.addEventListener("click", (e) => {
   if (b) run(() => action(b.dataset.a));
 });
 document.addEventListener("input", (e) => {
-  if (e.target.type === "search" && main.contains(e.target) && main.querySelector("#results")) {
+  if (
+    e.target.type === "search" &&
+    main.contains(e.target) &&
+    main.querySelector("#results")
+  ) {
     limit = 60;
     selected.clear();
     query = e.target.value.trim();
@@ -1934,6 +2026,36 @@ async function start() {
   }
   persisted = !!(await navigator.storage?.persisted?.());
 }
+let openingChecked = false;
+function checkOpening() {
+  if (openingChecked) return;
+  openingChecked = true;
+  const url = new URL(location.href);
+  const task = url.searchParams.get("quick");
+  if (Object.hasOwn(shortcuts, task)) {
+    url.searchParams.delete("quick");
+    history.replaceState(null, "", url);
+    if (!book.hide)
+      setTimeout(() => {
+        if (!dialog.open && !book.hide) run(() => action(shortcuts[task]));
+      }, 0);
+  }
+  checkSpace().then((warning) => {
+    if (warning && !book.hide) toast(warning);
+  });
+}
+watchComfort(() => {
+  if (
+    busy ||
+    document.hidden ||
+    dialog.open ||
+    !$("nav [data-a]") ||
+    document.activeElement?.matches("input,textarea,select,[contenteditable]")
+  )
+    return false;
+  render();
+  return true;
+});
 start().catch(() => {
   if (!main.querySelector("section"))
     main.textContent =
@@ -2102,7 +2224,10 @@ for (const ev of ["pointerdown", "keydown", "input", "scroll"])
   );
 setInterval(checkIdle, 10000);
 document.addEventListener("visibilitychange", () => {
-  if (!protectedBook()) return;
+  if (!protectedBook()) {
+    document.documentElement.classList.toggle("shield", document.hidden);
+    return;
+  }
   if (document.hidden) {
     backgroundAt = Date.now();
     document.documentElement.classList.add("shield");
@@ -2371,6 +2496,7 @@ async function extra(a, v, r) {
       return finish("已记录保存日期");
     case "health":
       validate(book.records);
+      checkLinks(book.records, profile.ops || []);
       const space = await navigator.storage?.estimate?.().catch(() => null);
       const disk = await load();
       check(
@@ -2390,6 +2516,8 @@ async function extra(a, v, r) {
             : "") +
           "</p><p>" +
           health() +
+          "</p><p>" +
+          proofText(book) +
           "</p><p>当前 " +
           book.records.length +
           " 笔记录通过校验，含 " +
@@ -2480,11 +2608,11 @@ async function extra(a, v, r) {
         (profile.workMode
           ? ""
           : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
-          "<h3>16.0 · 省心</h3><p>工作中心新增班次、点钞、组合收付、往来、普通退款、周期收款、草稿和回忆册。请使用新版备份。</p><h3>15.5 · 收工</h3><p>工作台可逐项查漏，打开待核对日期、异常原账与到期模板。</p><h3>15.4 · 换机</h3><p>整套加密分卷可打包成一个迁移文件，恢复前逐卷验证。</p><h3>15.3 · 长久</h3><p>大账本快速定位，回到前台时先检查版本变化。</p><h3>15.2 · 陪你</h3><p>小猫互动、合照放映、愿望和新的拆信条件。</p><h3>15.1 · 看见</h3><p>离线裁边纠偏、支付状态核对、原票对照、月度和年度经营分析、异常追溯与图文长报。</p><h3>15.0 · 懂你</h3><p>中文金额、日结差额线索、首页布局、经营分析、多图凭证、分卷试恢复和我们的小日子。更新后请用新版备份。</p><h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+          "<h3>18.0 · 随手记</h3><p>继续用原来的小猫图标。我的 → 数据保险箱可封账、检查文件验证进度。外观与使用习惯支持按时切换。工作中心可快速收款和查账。小屋单独备份。</p><h3>16.0 · 省心</h3><p>工作中心新增班次、点钞、组合收付、往来、普通退款、周期收款、草稿和回忆册。请使用新版备份。</p><h3>15.5 · 收工</h3><p>工作台可逐项查漏，打开待核对日期、异常原账与到期模板。</p><h3>15.4 · 换机</h3><p>整套加密分卷可打包成一个迁移文件，恢复前逐卷验证。</p><h3>15.3 · 长久</h3><p>大账本快速定位，回到前台时先检查版本变化。</p><h3>15.2 · 陪你</h3><p>小猫互动、合照放映、愿望和新的拆信条件。</p><h3>15.1 · 看见</h3><p>离线裁边纠偏、支付状态核对、原票对照、月度和年度经营分析、异常追溯与图文长报。</p><h3>15.0 · 懂你</h3><p>中文金额、日结差额线索、首页布局、经营分析、多图凭证、分卷试恢复和我们的小日子。更新后请用新版备份。</p><h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
           line(
             "layout",
             "rotate-ccw",
-            classic ? "切回 16.0 手账" : "回退到 11.0 经典布局",
+            classic ? "切回 18.0 手账" : "回退到 11.0 经典布局",
             "保留当前数据与加密保护",
           ) +
           (state.previous
@@ -2546,7 +2674,10 @@ async function extra(a, v, r) {
     case "skin":
       return preferences({ theme: +v, seasons: false });
     case "weather":
-      return preferences({ weather: v });
+      return preferences({
+        weather: v,
+        ...(profile.comfort ? { comfort: { ...profile.comfort, sky: 0 } } : {}),
+      });
     case "studio":
       return studioViews().studio();
     case "looks":

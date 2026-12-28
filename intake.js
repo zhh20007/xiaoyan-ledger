@@ -1,4 +1,9 @@
-import { inspectLines, fingerprint, similar } from "./scan16.js";
+import {
+  screenshotGroups,
+  inspectLines,
+  fingerprint,
+  similar,
+} from "./scan16.js";
 import { hydrate, readDraft, writeDraft } from "./storage.js";
 import { suggest } from "./assistant.js";
 import { receipt } from "./receipt.js";
@@ -92,25 +97,69 @@ export function createIntake({
           preview.src = adjusted;
           original.hidden = false;
         }
-        inspectLines(result, $("#lines16"), preview.src, async (groups) => {
+        const splitPreview = async (groups) => {
           try {
             const photo = await receipt(file);
             await hydrate(current().records);
             if (signal.aborted || !preview.isConnected) return;
-            drafts = groups.map((text) => ({ ...ticketDraft(text), photo }));
+            drafts = groups.map((text) => {
+              const d = ticketDraft(text);
+              const hit = text.match(
+                /(?:^|[^\d])(?:¥\s*)?([+−-])\s*¥?\s*((?:\d{1,3}(?:,\d{3})+|\d{1,8})\.\d{2})\s*元?$/m,
+              );
+              if (
+                hit &&
+                !d.blocked &&
+                text
+                  .split("\n")
+                  .filter((line) =>
+                    /[+−-]\s*¥?\s*[\d,]+\.\d{2}\s*元?$/.test(line),
+                  ).length === 1 &&
+                !/失败|退款|取消|撤|待付|待收|未支付|退还|余额|优惠|冲红|关闭|转账中|待确认/.test(
+                  text,
+                ) &&
+                !d.refund &&
+                !d.amount &&
+                !/收款成功|支付成功|实付|实收|金额|付款成功/.test(text)
+              ) {
+                d.amount = hit[2].replaceAll(",", "");
+                d.type = hit[1] === "+" ? "income" : "expense";
+              }
+              return {
+                ...d,
+                line: (d.blocked ? d.line + " · " : "") + text,
+                photo,
+                fromScreen: true,
+              };
+            });
             review();
           } catch (e) {
             toast(e.message);
           }
-        });
+        };
+        inspectLines(result, $("#lines16"), preview.src, splitPreview);
+        const auto = document.createElement("button");
+        auto.type = "button";
+        auto.className = "secondary";
+        auto.id = "screen17";
+        const updateSplit = () => {
+          const groups = screenshotGroups(el.value);
+          auto.hidden = !groups.length;
+          auto.textContent =
+            "发现 " + groups.length + " 笔可能的交易 · 逐笔核对";
+          auto.onclick = () => splitPreview(groups);
+        };
+        $("#lines16").prepend(auto);
+        el.oninput = updateSplit;
         angle = result.rotation;
         el.value = result.text;
+        updateSplit();
         rotate.hidden = result.engine !== "PP-OCRv4";
         status.textContent =
           (result.quality || "") +
           (result.engine === "Tesseract" ? "兼容模式 · " : "") +
           (result.text
-            ? "请核对原文。每张照片只生成一笔，缺失信息请手填。"
+            ? "请核对原文。默认按一笔处理，多笔截图可按上方建议或手动拆分。"
             : "未识别到文字，请旋转、重拍或手填。");
       } catch (e) {
         if (signal.aborted) return;
@@ -273,7 +322,7 @@ export function createIntake({
           current().records.some(
             (x) => x.photo && similar(d.print16, x.print16),
           ));
-      photos.add(d.photo);
+      if (!d.fromScreen) photos.add(d.photo);
       return same;
     });
     const options = (k) =>
@@ -387,6 +436,13 @@ export function createIntake({
                     "time",
                   )
                 : "") +
+              (d.fromScreen
+                ? '<label class="confirm17"><input type="checkbox" required name="checked' +
+                  i +
+                  '">已对照原图核实第 ' +
+                  (i + 1) +
+                  " 笔</label>"
+                : "") +
               btn("omit:" + i, "移除这行", "text") +
               "</section>",
           )
@@ -453,6 +509,12 @@ export function createIntake({
     );
     drafts.forEach((d, i) => {
       if (!d.receipt) return;
+      if (d.fromScreen) {
+        const ack = $("#sheet").elements.namedItem("checked" + i);
+        ack.closest(".draft").addEventListener("input", (e) => {
+          if (e.target !== ack) ack.checked = false;
+        });
+      }
       for (const [key, missing] of Object.entries({
         n: !d.amount,
         k: !d.type,

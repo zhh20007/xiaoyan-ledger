@@ -7,13 +7,39 @@
   "background_color": "#fff7f3",
   "theme_color": "#fff7f3",
   "icons": [
-    { "src": "192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
     {
       "src": "mask.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "记收入",
+      "url": "./?quick=income"
+    },
+    {
+      "name": "记支出",
+      "url": "./?quick=expense"
+    },
+    {
+      "name": "截图识票",
+      "url": "./?quick=receipt"
+    },
+    {
+      "name": "收工核对",
+      "url": "./?quick=end"
     }
   ]
 }

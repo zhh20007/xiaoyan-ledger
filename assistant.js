@@ -79,7 +79,24 @@ export function trace(day, lines) {
     seen = new Map(),
     pairs = new Map();
   for (const r of day) {
-    if (r.deleted || r.split.length) continue;
+    if (r.deleted) continue;
+    if (r.split.length) {
+      for (const part of r.split) {
+        const gap = gaps.get(part.method);
+        const n = r.type === "expense" ? -part.fen : part.fen;
+        if (!gap || Math.abs(gap) !== Math.abs(n)) continue;
+        out.push({
+          r,
+          gap,
+          label: "核对拆分收款",
+          reason:
+            part.method +
+            " 的拆分金额与该渠道差额绝对值相等。请检查是否少记、多记或分错渠道。",
+        });
+      }
+      if (out.length > 80) break;
+      continue;
+    }
     const gap = gaps.get(r.method),
       n = r.type === "expense" ? -r.fen : r.fen;
     if (!gap) continue;
@@ -120,16 +137,36 @@ export function trace(day, lines) {
   }
   return out
     .sort((a, b) => Number(!!(b.to || b.next)) - Number(!!(a.to || a.next)))
-    .slice(0, 12);
+    .slice(0, 12)
+    .map((x) => ({
+      ...x,
+      reason:
+        x.reason ||
+        {
+          可能记错渠道: "另一个渠道出现等额反向差额，调整后两个渠道都能对平。",
+          核对是否多记: "这笔净额与差额正好相反，先核实凭证是否真实存在。",
+          可能重复记账:
+            "另一笔的方向、事项、渠道和金额都相同，多记一笔即可解释差额。",
+          可能记反收支方向:
+            "差额恰好是该笔净额的负两倍，调换收支方向可以解释差额。",
+          核对是否漏记同额流水:
+            "再记一笔同额同方向流水刚好对平，请先找独立凭证。",
+          可能输错数字顺序:
+            "按差额推算出的金额与原数使用相同数字，排列顺序不同。",
+          两笔合计恰好抵消差额: "两笔净额相加与该渠道差额相反，建议一起核对。",
+          退款未关联原押金: "缺少原押金记录，请核对来源。",
+        }[x.label],
+    }));
 }
 
-// Require an explicit total and exactly two labelled portions that add up.
+// Require an explicit total and two to five labelled portions that add up.
 export function spokenSplit(text, date) {
   const parts = text
     .trim()
     .split(/[，,；;。\n]+/)
     .filter(Boolean);
-  if (parts.length !== 3 || !/^其中/.test(parts[1])) return null;
+  if (parts.length < 3 || parts.length > 6 || !/^其中/.test(parts[1]))
+    return null;
   const [head, ...channels] = parts;
   const match = head.match(
     /^(今天|昨天|前天)?(?:早上|上午|下午|晚上)?(?:收了|收到|收入|支出|付了)([零一二两三四五六七八九十百千万点\d.]+)(?:元|块)?([^\d，,]+)$/,
@@ -150,7 +187,7 @@ export function spokenSplit(text, date) {
         x && /^\d{1,10}(\.\d{1,2})?$/.test(x.amount) && Number(x.amount) > 0,
     ) ||
     !/^\d{1,10}(\.\d{1,2})?$/.test(amount) ||
-    split[0].method === split[1].method ||
+    new Set(split.map((x) => x.method)).size !== split.length ||
     /退|撤|未/.test(head)
   )
     return null;

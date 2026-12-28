@@ -1,3 +1,4 @@
+import { checkedComfort } from "./comfort18.js";
 import { checkLinks, verifyOps } from "./business.js";
 export const kinds = { income: "收入", expense: "支出", deposit: "暂收" };
 export function check(ok, msg = "备份内容不完整，请检查原文件") {
@@ -221,7 +222,9 @@ export async function backup(records, pass, profile, scope = "full") {
   checkNewPassword(pass);
   const sixteen =
     profile &&
-    (profile.wallOpened?.length ||
+    (profile.comfort ||
+      profile.sealed18 ||
+      profile.wallOpened?.length ||
       profile.shelf ||
       profile.ops?.length ||
       profile.memories?.length ||
@@ -325,6 +328,16 @@ export function validPhoto(x) {
     /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(x)
   );
 }
+export function checkedMonths(value) {
+  check(
+    Array.isArray(value) &&
+      value.length <= 2400 &&
+      value.every((m) => typeof m === "string" && validDate(m + "-01")),
+    "封账月份无效",
+  );
+  return [...new Set(value)].sort();
+}
+
 export function checkedProfile(p) {
   const { petName = "小猫", wishes = [], album = [], layouts = {} } = p;
   check(
@@ -517,6 +530,8 @@ export function checkedProfile(p) {
     "回忆格式错误",
   );
   return {
+    ...(p.comfort != null ? { comfort: checkedComfort(p.comfort) } : {}),
+    ...(p.sealed18 != null ? { sealed18: checkedMonths(p.sealed18) } : {}),
     ...(wallOpened.length ? { wallOpened: [...new Set(wallOpened)] } : {}),
     ...(p.shelf ? { shelf: p.shelf } : {}),
     ...(ops.length ? { ops } : {}),

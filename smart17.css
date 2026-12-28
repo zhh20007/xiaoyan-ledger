@@ -1,0 +1,50 @@
+#editor.busy17 .keypad {
+  display: grid;
+  gap: 8px;
+}
+body #editor.busy17 .keypad button {
+  min-height: clamp(52px, 7.4dvh, 74px);
+  font-size: 1.48rem;
+  touch-action: manipulation;
+}
+#editor.busy17 .keypad button:nth-last-child(2) {
+  font-size: 1rem;
+}
+#editor.busy17 footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding-block: 8px;
+  z-index: 1;
+}
+#editor.busy17 footer button {
+  min-height: 52px;
+}
+#editor .guesses17:empty,
+#editor .guesses17[hidden] {
+  display: none;
+}
+#editor .guesses17 button {
+  background: var(--light);
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#notice17:not(:empty),
+#balance17:not(:empty) {
+  display: block;
+  margin-block: 8px;
+  color: var(--rose);
+  font-weight: 600;
+}
+#sheet .draft .confirm17 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+#sheet .draft .confirm17 input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}

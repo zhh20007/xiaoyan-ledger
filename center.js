@@ -1,3 +1,4 @@
+import { missingDays, operating } from "./smart17.js";
 import { keepsake } from "./keepsake.js";
 import { archive, askLedger, desktop } from "./archive16.js";
 import { today, btn, esc, field, line, amount, shift, $ } from "./ui.js";
@@ -169,6 +170,85 @@ export async function center(
     });
   const day = rows.filter((x) => x.date === d);
   switch (key) {
+    case "busy":
+      return editor("income", null, null, { date: d, busy: true });
+    case "catchup":
+    case "makeup": {
+      const list = missingDays(rows, d);
+      if (key === "makeup") {
+        const hit = list[+id];
+        check(hit, "请重新核对补账建议");
+        const { type, method, item, fen } = hit.r;
+        return editor(type, null, null, {
+          date: shift(d, -hit.age),
+          item,
+          method,
+          fen,
+        });
+      }
+      return show(
+        "智能补账",
+        "<p>近 7 天按历史规律推测，可能只是休息或金额变化。请先核对凭证，点选后可编辑，保存才入账。</p>" +
+          (list.length
+            ? list
+                .slice(0, 30)
+                .map(({ r, age, reason }, i) =>
+                  row(
+                    "makeup:" + i,
+                    shift(d, -age) +
+                      " · " +
+                      kinds[r.type] +
+                      " " +
+                      r.item +
+                      " " +
+                      money(r.fen),
+                    r.method + " · " + reason,
+                  ),
+                )
+                .join("") + (list.length > 30 ? "<p>先显示前 30 项</p>" : "")
+            : "<p>暂未发现高频事项缺口。</p>") +
+          line("deskBills", "receipt-text", "导入账单比对漏记") +
+          tap("draft", "续写草稿"),
+      );
+    }
+    case "business17": {
+      const b = operating(rows, d);
+      const rank = (name, list) =>
+        "<h3>" +
+        name +
+        "</h3>" +
+        (list
+          .map(([k, n]) => "<p>" + esc(k) + " · " + money(n) + "</p>")
+          .join("") || "<p>暂无流水</p>");
+      return show(
+        "经营分析",
+        '<section class="intro16">' +
+          month +
+          " 至今天 · 不含暂收<h3>收支结余 " +
+          money(b.now.net) +
+          "</h3>收入 " +
+          money(b.now.income) +
+          " · 支出 " +
+          money(b.now.expense) +
+          "</section>" +
+          (b.prior
+            ? "<p>与上月 1 至 " +
+              b.limit +
+              " 日相比，收入变化 " +
+              money(b.now.income - b.prior.income) +
+              "，支出变化 " +
+              money(b.now.expense - b.prior.expense) +
+              "，结余变化 " +
+              money(b.now.net - b.prior.net) +
+              "</p>"
+            : "<p>上月同期无流水，暂不比较。</p>") +
+          rank("收入项目 · 前五", b.income) +
+          rank("收款渠道 · 按拆分金额", b.channels) +
+          rank("支出项目 · 前五", b.expense) +
+          btn("insight:month", "查看趋势", "secondary") +
+          tap("budget", "预算与分析"),
+      );
+    }
     case "desktop":
       return desktop({ rows, money, modal });
     case "archive":
@@ -226,6 +306,9 @@ export async function center(
               )) +
           grid(
             [
+              ["busy", "忙碌大键盘"],
+              ["catchup", "智能补账"],
+              ["business17", "经营分析"],
               ["quick", "快捷收款板"],
               ["ask", "问问账本"],
               ["archive", "月末归档"],
@@ -1104,6 +1187,15 @@ export async function center(
       );
     }
     case "end": {
+      const summary = totals(day);
+      const tomorrow = shift(d, 1);
+      const followups = rows.filter(
+        (x) => x.type !== "deposit" && x.dueDate === tomorrow,
+      );
+      const nextDue = due.filter((o) => o.date === tomorrow);
+      const nextHolds = deposits(rows, d).list.filter(
+        (x) => x.left > 0 && x.r.dueDate === tomorrow,
+      );
       const queue = await readDraft("scanDraft"),
         draft = await readDraft();
       const holds = deposits(rows, d).list.filter(
@@ -1111,7 +1203,42 @@ export async function center(
       );
       return show(
         "收工检查",
-        "<p>今天 " +
+        '<section class="intro16"><h3>收工总结 · 结余 ' +
+          money(summary.net) +
+          "</h3>收入 " +
+          money(summary.income) +
+          " · 支出 " +
+          money(summary.expense) +
+          " · 暂收净额 " +
+          money(summary.deposit) +
+          "</section>" +
+          "<h3>明日待办 · " +
+          tomorrow +
+          "</h3>" +
+          (nextDue.length || nextHolds.length || followups.length
+            ? followups
+                .map((x) =>
+                  line(
+                    "row:" + x.id,
+                    "receipt-text",
+                    esc(x.item),
+                    "跟进 · " + (x.party || x.method),
+                  ),
+                )
+                .join("") +
+              nextDue.map(obligation).join("") +
+              nextHolds
+                .map((x) =>
+                  line(
+                    "row:" + x.r.id,
+                    "hand-coins",
+                    esc(x.r.item),
+                    "押金待退 " + money(x.left),
+                  ),
+                )
+                .join("")
+            : "<p>没有明日到期的往来、押金或跟进事项。</p>") +
+          "<h3>今天待核对</h3><p>今天 " +
           day.length +
           " 笔 · 查错提示 " +
           warnings(rows).filter(([x]) => x.date === d).length +

@@ -1,3 +1,4 @@
+import { favorites } from "./smart17.js";
 import { hydrate, writeDraft } from "./storage.js";
 import { receipt } from "./receipt.js";
 import I from "./icons.js";
@@ -27,6 +28,7 @@ export function editEntry(
   function editor(type = "income", r = null, parent = null, seed = null) {
     const currentPlan = seed?.plan || r?.plan;
     const editing = !!r;
+    const busy = !!seed?.busy;
     if (seed)
       r = {
         ...seed,
@@ -46,11 +48,13 @@ export function editEntry(
         ? "退还押金"
         : editing
           ? "编辑账目"
-          : initialDate === today()
-            ? "记一笔"
-            : "记一笔 · " + initialDate,
+          : busy
+            ? "忙碌模式 · 连续记账"
+            : initialDate === today()
+              ? "记一笔"
+              : "记一笔 · " + initialDate,
       '<form id="editor">' +
-        (!locked && !editing
+        (!locked && !editing && !busy
           ? '<div class="exports">' +
             btn("smart", I.sparkles + " 一句话 / 票据") +
             btn("plans", I["calendar-days"] + " 常用模板") +
@@ -77,6 +81,9 @@ export function editEntry(
         (part.length ? "open" : "") +
         '><summary>拆分收付方式</summary><div id="parts"></div>' +
         btn("part", "＋ 添加拆分", "text") +
+        btn("pair17", "微信 + 现金", "text") +
+        btn("fill17", "补齐最后一笔", "text") +
+        '<small id="balance17" role="status"></small>' +
         '</details><div class="pair"><label>日期<input type="date" required name="date" value="' +
         esc(r?.date || initialDate) +
         '"></label><label>时间<input type="time" name="time" value="' +
@@ -130,11 +137,55 @@ export function editEntry(
         "</footer></form>",
     );
     const f = $("#editor");
+    if (busy) f.classList.add("busy17");
+    const control = (name) => f.elements.namedItem(name);
+    const notice = document.createElement("small");
+    notice.id = "notice17";
+    notice.setAttribute("role", "status");
+    f.querySelector("footer").before(notice);
+    let suggestions = [];
+    const guesses = document.createElement("div");
+    guesses.className = "chips guesses17";
+    f.querySelector(".cash").before(guesses);
+    function predict() {
+      if (book.hide || editing || locked || seed?.related || seed?.plan) return;
+      // The list is newest first. Bound the suggestion work when opening the keypad.
+      suggestions = favorites(
+        rows.slice(0, 3000),
+        control("date").value,
+        type,
+        control("time").value,
+      ).slice(0, 3);
+      guesses.innerHTML = suggestions
+        .map((x, i) =>
+          btn(
+            "guess17:" + i,
+            esc(x.item + " · " + x.method + " ¥" + amount(x.fen)),
+            "",
+            escLabel(x),
+          ),
+        )
+        .join("");
+    }
+    function escLabel(x) {
+      return (
+        "按最近 3000 笔填入 " +
+        x.item +
+        " " +
+        x.method +
+        " " +
+        amount(x.fen) +
+        " 元，历史 " +
+        x.count +
+        " 次"
+      );
+    }
     function change(k) {
       type = k;
+      predict();
       $("#items").innerHTML = [
         ...new Set([
-          ...idx.popular
+          ...(book.hide ? [] : idx.popular)
             .filter((p) => p.type === k)
             .slice(0, 3)
             .map((p) => p.item),
@@ -148,22 +199,20 @@ export function editEntry(
       );
     }
     change(type);
-    keypad(f);
+    keypad(f, busy);
     const status = f.querySelector("#draft16");
     let pending = Promise.resolve();
     function suggestAmounts() {
-      const values = [
-        ...new Set(
-          rows
-            .filter(
-              (x) =>
-                x.type === type &&
-                x.item === f.elements.namedItem("item").value &&
-                x.fen > 0,
-            )
-            .map((x) => amount(x.fen)),
-        ),
-      ].slice(0, 4);
+      if (book.hide) return;
+      const item = control("item").value;
+      const seen = new Set();
+      if (item)
+        for (const x of rows) {
+          if (x.type === type && x.item === item && x.fen > 0)
+            seen.add(amount(x.fen));
+          if (seen.size === 4) break;
+        }
+      const values = [...seen];
       f.querySelector(".amounts16").innerHTML = values
         .map((n) => btn("amount16:" + n, "¥" + n))
         .join("");
@@ -204,7 +253,56 @@ export function editEntry(
           () => (status.textContent = "暂存失败，请保留本页并核对其他窗口"),
         );
     };
-    f.addEventListener("input", capture);
+    const parts = () => [...f.querySelectorAll("#parts .pair")];
+    function remainder(list) {
+      return (
+        calculate(control("amount").value) -
+        list.reduce((n, x) => n + cents(x.children[1].value), 0)
+      );
+    }
+    function preview() {
+      const list = parts();
+      const hint = f.querySelector("#balance17");
+      f.querySelector('[data-a="pair17"]').disabled = !!list.length;
+      f.querySelector('[data-a="fill17"]').disabled = list.length < 2;
+      guesses.hidden = !!list.length;
+      hint.textContent = "";
+      notice.textContent = "";
+      try {
+        const fen = calculate(control("amount").value);
+        if (list.length) {
+          const left = remainder(list);
+          hint.textContent = left
+            ? (left > 0 ? "还差 ¥" : "超出 ¥") + amount(left)
+            : "拆分合计正确";
+        }
+        const method = list.length
+          ? list.map((x) => x.children[0].value.trim()).join(" + ")
+          : control("method").value.trim();
+        if (
+          !book.hide &&
+          fen > 0 &&
+          duplicate(idx.days.get(control("date").value) || [], {
+            id: r?.id,
+            type,
+            fen: locked ? -fen : fen,
+            date: control("date").value,
+            item: control("item").value.trim(),
+            method,
+          })
+        )
+          notice.textContent =
+            "当天已有同事项、金额和渠道的账目，保存前请核对。";
+      } catch {
+        if (list.length) hint.textContent = "请填写总额及各渠道金额";
+      }
+    }
+    f.addEventListener("input", (e) => {
+      if (["time", "date"].includes(e.target.name)) predict();
+      if (e.target.name === "item") suggestAmounts();
+      preview();
+      capture();
+    });
     f.addEventListener("click", (e) => {
       if (e.target.closest("button[data-a]")) queueMicrotask(capture);
     });
@@ -237,15 +335,50 @@ export function editEntry(
       $("#parts").closest("details").open = true;
     }
     syncMethod();
-    let chosen = false;
+    preview();
+    let chosen = !!seed?.method;
     f.elements.namedItem("method").oninput = () => (chosen = true);
     f.onclick = (e) => {
       let b = e.target.closest("button");
       if (!b?.dataset.a) return;
       let [a, ...segments] = b.dataset.a.split(":");
       const v = segments.join(":");
+      if (a === "guess17") {
+        const x = suggestions[+v];
+        if (!x || parts().length) return;
+        chosen = true;
+        control("amount").value = amount(x.fen);
+        control("item").value = x.item;
+        control("method").value = x.method;
+        f.querySelectorAll('[data-a^="method:"],[data-a^="item:"]').forEach(
+          (el) =>
+            el.classList.toggle(
+              "choice",
+              ["item:" + x.item, "method:" + x.method].includes(el.dataset.a),
+            ),
+        );
+        suggestAmounts();
+      }
+      if (a === "pair17" && !parts().length) {
+        for (const method of ["微信", "现金"]) {
+          add({ method, fen: 0 });
+          parts().at(-1).children[1].value = "";
+        }
+        syncMethod();
+      }
+      if (a === "fill17" && parts().length >= 2) {
+        try {
+          const list = parts(),
+            last = list.pop();
+          const n = remainder(list);
+          check(n > 0, "请检查总额和已拆分金额");
+          last.children[1].value = amount(n);
+        } catch (e) {
+          toast(e.message);
+        }
+      }
       if (a === "method") chosen = true;
-      if (a === "item" && !chosen && !editing && !locked) {
+      if (!book.hide && a === "item" && !chosen && !editing && !locked) {
         const common = idx.popular.find((p) => p.type === type && p.item === v);
         if (common?.method)
           f.elements.namedItem("method").value = common.method;
@@ -265,6 +398,7 @@ export function editEntry(
       if (a === "part") add();
       if (a === "remove") b.parentNode.remove();
       if (a === "remove" || a === "part") syncMethod();
+      preview();
     };
     f.onsubmit = (e) => {
       e.preventDefault();
@@ -365,13 +499,14 @@ export function editEntry(
             item: entry.item,
             method: split.length ? "" : entry.method,
             raw: "",
+            busy,
           });
       });
     };
   }
-  function keypad(f) {
+  function keypad(f, busy) {
     const input = f.elements.namedItem("amount");
-    input.inputMode = classic ? "decimal" : "none";
+    input.inputMode = classic && !busy ? "decimal" : "none";
     const pad = document.createElement("div");
     pad.className = "keypad";
     pad.innerHTML = [

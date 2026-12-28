@@ -87,3 +87,32 @@ export function similar(a, b) {
   for (let i = 0; i < 256; i++) if (a[i] !== b[i] && ++diff > 12) return false;
   return true;
 }
+
+// Only propose boundaries. A running balance or a receipt subtotal is not a transaction.
+export function screenshotGroups(text) {
+  const lines = text
+    .normalize("NFKC")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const signed =
+    /(?:^|[^\d])(?:¥\s*)?[+−-]\s*¥?\s*(?:\d{1,3}(?:,\d{3})+|\d{1,8})\.\d{2}\s*元?$/;
+  const starts = [];
+  for (const [i, line] of lines.entries()) {
+    if (/余额|累计|合计|优惠|折扣|原价|找零|小计|手续费/.test(line)) continue;
+    if (
+      signed.test(line) ||
+      /(?:收款成功|支付成功|付款成功|已到账|微信收款|实付金额|实收金额)\s*:?\s*¥?\s*\d/.test(
+        line,
+      )
+    )
+      starts.push(i);
+  }
+  if (starts.length < 2 || starts.length > 12) return [];
+  // Amounts on separate lines belong to the preceding description.
+  const alone = starts.every((i) => /^(?:¥\s*)?[+−-]/.test(lines[i]));
+  const bounds = alone
+    ? [0, ...starts.slice(0, -1).map((i) => i + 1)]
+    : [0, ...starts.slice(1)];
+  return bounds.map((i, j) => lines.slice(i, bounds[j + 1]).join("\n"));
+}

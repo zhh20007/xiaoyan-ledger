@@ -53,8 +53,10 @@ export function desk({
       '<section class="trace15"><h3>差额线索</h3><small>仅供排查，修改后请重新核对日结。</small>' +
       hits
         .map(
-          ({ r, to, next, other, label, gap }) =>
-            "<p><b>" +
+          ({ r, to, next, other, label, gap, reason }, i) =>
+            "<p><b>候选 " +
+            (i + 1) +
+            " · " +
             label +
             "</b><br>" +
             esc(r.time + " " + r.item + " · " + r.method) +
@@ -65,6 +67,9 @@ export function desk({
               : next
                 ? " → " + money(next) + "，本渠道差额归零"
                 : " · 渠道差额 " + money(gap)) +
+            "<br><small>" +
+            esc(reason) +
+            "</small>" +
             "</p>" +
             btn("row:" + r.id, "查看原账", "text") +
             (other

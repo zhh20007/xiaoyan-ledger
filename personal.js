@@ -157,13 +157,13 @@ export function partition({
   const work = scope === "work",
     name = work ? "工作账本" : "私人空间";
   check(work || protectedBook(), "请先开启本机加密");
-  const select = ({ plans, closes, ops, workMode, ...personal }) =>
-    work ? { plans, closes, ops } : personal;
+  const select = ({ plans, closes, ops, sealed18, workMode, ...personal }) =>
+    work ? { plans, closes, ops, sealed18 } : personal;
   formPage(
     (out ? "备份" : "恢复") + name,
     "<p>" +
       (work
-        ? "含流水、回收站、票据、日结、模板。保留现有私人空间。"
+        ? "含流水、回收站、票据、日结、封账月份和模板。保留现有私人空间。"
         : "含私信、礼物、纪念日与装扮。保留现有工作账目。") +
       "</p>" +
       (out
