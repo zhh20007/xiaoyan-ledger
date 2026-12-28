@@ -1,11 +1,11 @@
 const prefix='xy11-'+self.registration.scope+'-v16-'
-const version=prefix+'b5d39e737d2fc8'
+const version=prefix+'5dd4cc185e10dd'
 const hashes={
   "180.png": "a25fd181faf0c9cc68d25f2fd7cb32ec99fb44991c7a8398b55964d11f58fd0b",
   "192.png": "185689c68483d8535cdc197961c1e4994f32f42d462dbd8e767a1c0df02efb5c",
   "512.png": "872b9868828598b513dfc62a343317be01be2befae38ad5c4b9d3732aba6a9ab",
   "analysis-worker.js": "bd0eac75df8f3af822fb2fd4e706ef7cc8b2c1193ad435c74539fa817fcf40de",
-  "app.js": "53624c5961d3a82dba6eba52d88e664c13e1d918754765c437a5148b3e301e22",
+  "app.js": "8be0c6a32e9b5b653440e702cf5795bd5dae4f8b2b911e06e141bc4ddcaba369",
   "app.webmanifest": "93b42f1a3fd9795e3d081ee93d6f6f306c317a8556350a9c6c420833aa57bb5e",
   "archive16.js": "8a5ad8ba8ccb772b9729476d0cf752e4bb9c71863948fefb87bf3f3470eae782",
   "assistant.js": "efa992b444bb6492c51a1ca8131bbe20e5cb0d62ab51fc52d9a9155bf2d5b242",
@@ -28,7 +28,7 @@ const hashes={
   "intake.js": "cddf0418d3dba553ff2c57c16aaaa6a638e0f5bcfa3c1bbb3a1f168ad8d7aaaf",
   "journal-image.js": "2923384cadf50aabf068af4612ff3c31310e0cb3108e03cce638a1d61c21eba2",
   "keepsake.js": "66879a2a453b5bbd5ab75ce138fb2f83b2505f6701ae96f78b00673c24eb8f56",
-  "ledger.js": "fdb63792e537c9b0dc49ac57fc3f2d605c3e8884626d3b02ef58841a1c834f2d",
+  "ledger.js": "4fd348629d4997e3bb0d056ddcb6fca1beab7bab1042d364915270b383e46b2d",
   "lib/chi_sim.traineddata.gz": "b8a23f10c7de500891eb458a8adc9cc58ab7f242f08b7d149f5e9aea4ad5db7c",
   "lib/core.js": "775a35df6f2ae100e02609443e6bd5cafcd07983dd6175454ca4a432a7730687",
   "lib/ocr/ch_PP-OCRv4_det_infer.onnx": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
@@ -44,7 +44,7 @@ const hashes={
   "months.webp": "e5bf4623cb3dd0df4e9eec758a4e08f5d159e810fab2c89829e9075699633347",
   "ocr-worker.js": "5944919a2a9bb6c6976853d1553045f1eb95195cf70889b889f297c5055ebc49",
   "paper.js": "186867aaea8a05bcc26846eb11a306e0aa2233a7ec7734fa584fff61ff6c516d",
-  "personal.js": "e5493299a7dcd502d09fb11b2def9a1f2461a58c83b1f51cd564adb7008f1d16",
+  "personal.js": "3ea5760b64dccca50c25322e73ae7a7ab3852404a52b50134cf74140a9ec52ed",
   "receipt.js": "205ee000750ca5d1750ba056dbb38a7e0a019c3747bc8e1253da4b9433db4482",
   "report.js": "904562e267cbcbe815f64250f867578b2ebb24d5121594095706d1075067c881",
   "rooms.webp": "1bc8991622cad498bd02bfa99e39e88e0c8aa049a4b5a9961de98a2b3d188d44",
@@ -53,18 +53,18 @@ const hashes={
   "sight.css": "d0c60b2d53aa1555e0d7848870875f8416d9e75e3792e3878dbac98ccb7a22b2",
   "signals.js": "c7b82217f2c38f0b291e2b2c47bfffc1a00057c6567082457dda6c55b232a626",
   "spring.css": "2f61d52a4b5f7bf5dfae142be4667934f94d56ac935e07c326d27db05fae9218",
-  "storage.js": "a6d77adde8fc786fdcfd2b7ec7a4f5b0e7601f80594f80ad66731573ae79ca30",
+  "storage.js": "9dd9a1c5cd723ba653e5243ce7156aa08383c8d9705d9e8f616ead31cbccd558",
   "studio.js": "f43d7dc3cf2e591354672f213910e0ea23873bed7405bb1555ccef51fbe40eea",
   "style.css": "0715827182e1b9fca05ab764997ce84ba74eca3ada694f42d6d8bac374514b13",
   "ticket.js": "d07a865b8fdc841b43bf76bbb826b82a2afcdbd84a6eaa0df35311ee37e62685",
   "tools.js": "e1d616948e965d5ff32d1b9823ffb9f851778d11b5ac096656f7b722b60797b6",
   "touch.js": "66d53646b8d9ff3b623fd5a703bf115659808f3182aa92e65408d1451fac9c11",
   "ui.js": "288aab25e8febb21dd51c65769f6dd712723dcd5f15cd96d1eb00d809e9c55e3",
-  "vault.js": "05d1d0da6d2f0641d1119ad26d2756a6c960f7518d663542e0c25e8d30b21050",
+  "vault.js": "286bcab833213e463f8dbca38db2084efcf422b35bdd84d123c01813eab178c8",
   "window.js": "5cb5a7dba5cc2ffadadb398176d9d5a6ff4fe9a696c4a2605f74d5eae25f0f35",
   "work.js": "ada5d3198c772279c23603ddb1065820a2af9b7e5bb806b441639468c88342c0",
   "workspace.js": "0d959a325892ed84db5b8ee3dd1cd15419264abc15d3eaebbd87a2c61d1c369d",
-  "world.js": "626f3a0205bae136230b2fb0fa118f61cd0994c15336890969a6fe24462d1ddd",
+  "world.js": "d207e72df56cd8f9fc12febd4d941cc39d680fe182fcc21114dd76c92c8eefdf",
   "./": "c0f4954948e66d7cbad081783d1907eaba1ac7644daf648b62ab3b82db55a9a1"
 }
 const metadata=new URL('./cache-manifest',self.registration.scope).href

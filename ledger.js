@@ -212,8 +212,13 @@ export async function derive(pass, salt, iterations) {
     ["encrypt", "decrypt"],
   );
 }
+// Only new passwords have length limits. Existing files must accept the original password.
+export function checkNewPassword(pass) {
+  const length = Array.from(pass).length;
+  check(length >= 4 && length <= 8, "新密码请输入 4 至 8 位");
+}
 export async function backup(records, pass, profile, scope = "full") {
-  check(pass.length >= 8, "密码至少 8 位，请妥善保管");
+  checkNewPassword(pass);
   const sixteen =
     profile &&
     (profile.shelf ||

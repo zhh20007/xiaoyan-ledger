@@ -145,11 +145,11 @@ export function partition({
         ? ""
         : '<input type="file" name="file" required aria-label="分区备份">') +
       field(
-        "文件密码",
+        out ? "文件密码（4 至 8 位）" : "文件密码",
         "password",
         "",
         "password",
-        'required minlength="8" autocomplete="off"',
+        'required autocomplete="off"',
       ),
     out ? "生成加密备份" : "核对分区",
     async (v, form) => {

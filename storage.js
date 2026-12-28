@@ -1,7 +1,7 @@
 export const personalLedger =
   typeof location !== "undefined" &&
   new URLSearchParams(location.search).get("ledger") === "personal";
-import { derive, validate, check, validPhoto } from "./ledger.js";
+import { derive, validate, check, checkNewPassword, validPhoto } from "./ledger.js";
 let db, secret, salt;
 const utf = new TextEncoder();
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -482,7 +482,7 @@ function scheduleCleanup() {
 export async function protect(book, pass) {
   await hydrate(book.records);
   check(!book.migrationPending, "请先完成升级");
-  check(pass.length >= 8, "至少输入 8 位密码");
+  checkNewPassword(pass);
   const s = random(16),
     key = await derive(pass, s, 600000),
     next = { ...book, revision: book.revision + 1, version12: true };

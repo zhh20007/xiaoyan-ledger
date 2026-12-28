@@ -3632,8 +3632,7 @@ ev = /*@__PURE__*/ rc({
 					"onUpdate:modelValue": t[10] ||= (e) => r.value = e,
 					required: "",
 					type: "password",
-					minlength: "8",
-					placeholder: "至少 8 位",
+					placeholder: "4 至 8 位",
 					autocomplete: "new-password"
 				}, null, 512), [[hg, r.value]])]),
 				X("button", {

@@ -1252,8 +1252,9 @@ function transfer(out, verify = false) {
         ? "<p>包含所有账目、回收站、票据、日结、设置和信件。请记住密码，遗忘后无法找回。生成后请存到「文件」或 iCloud 云盘。</p>"
         : '<p>选择小妍账本的 .xybak 或 JSON 文件，文件只在本机读取。</p><input type="file" aria-label="选择备份" required>') +
       '<label>备份密码<input type="password" autocomplete="off" placeholder="' +
-      (out ? "至少 8 位" : "未加密可留空") +
-      '"></label><button class="primary">' +
+      (out ? "4 至 8 位" : "未加密可留空") +
+      (out ? '" required' : '"') +
+      '></label><button class="primary">' +
       (out ? "生成加密文件" : "预览账本") +
       "</button></form>",
   );
@@ -2119,15 +2120,15 @@ function security() {
   const secured = protectedBook();
   formPage(
     secured ? "更换本机密码" : "开启本机加密",
-    "<p>使用独立密码加密账本和已有快照，离开或闲置 2 分钟后锁定。请先保存外部加密备份。忘记本机密码无法解锁。</p>" +
+    "<p>使用独立密码加密账本和已有快照，离开或闲置 2 分钟后锁定。建议选择 8 位。请先保存外部加密备份。忘记本机密码无法解锁。</p>" +
       btn("export", "先备份", "text") +
       (secured ? field("当前密码", "old", "", "password", "required") : "") +
       field(
-        "新密码（至少 8 位）",
+        "新密码（4 至 8 位）",
         "pass",
         "",
         "password",
-        'required minlength="8" autocomplete="new-password"',
+        'required autocomplete="new-password"',
       ) +
       field(
         "再输入一次",

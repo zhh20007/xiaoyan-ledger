@@ -3,6 +3,7 @@ import {
   derive,
   validate,
   checkedProfile,
+  checkNewPassword,
   check,
   ensureBackupFits,
 } from "./ledger.js";
@@ -84,7 +85,7 @@ function* groups(records, profile) {
   yield { preferences };
 }
 export async function pack(records, profile, pass, base) {
-  check(pass.length >= 8, "密码至少 8 位");
+  if (!base) checkNewPassword(pass);
   validate(records);
   profile = checkedProfile(profile);
   ensureBackupFits(records, profile, true);
@@ -282,7 +283,9 @@ export function vault(
   const f = document.querySelector("#sheet");
   f.lastElementChild.insertAdjacentHTML(
     "beforebegin",
-    '<label>备份密码<input type="password" name="password" autocomplete="off" minlength="8" required></label>',
+    '<label>备份密码' +
+      (move ? "（4 至 8 位）" : out ? "（新建 4 至 8 位，增量沿用原密码）" : "") +
+      '<input type="password" name="password" autocomplete="off" required></label>',
   );
 }
 
