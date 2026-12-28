@@ -221,7 +221,8 @@ export async function backup(records, pass, profile, scope = "full") {
   checkNewPassword(pass);
   const sixteen =
     profile &&
-    (profile.shelf ||
+    (profile.wallOpened?.length ||
+      profile.shelf ||
       profile.ops?.length ||
       profile.memories?.length ||
       records.some(
@@ -492,6 +493,15 @@ export function checkedProfile(p) {
     !p.shelf || (typeof p.shelf === "string" && /^[0-5]{3}$/.test(p.shelf)),
     "小屋摆设无效",
   );
+  const wallOpened = p.wallOpened ?? [];
+  check(
+    Array.isArray(wallOpened) &&
+      wallOpened.length <= 500 &&
+      wallOpened.every(
+        (id) => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id),
+      ),
+    "拆信记录格式错误",
+  );
   const ops = verifyOps(p.ops),
     memories = p.memories ?? [];
   check(
@@ -507,6 +517,7 @@ export function checkedProfile(p) {
     "回忆格式错误",
   );
   return {
+    ...(wallOpened.length ? { wallOpened: [...new Set(wallOpened)] } : {}),
     ...(p.shelf ? { shelf: p.shelf } : {}),
     ...(ops.length ? { ops } : {}),
     ...(memories.length ? { memories } : {}),

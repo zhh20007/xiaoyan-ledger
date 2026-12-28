@@ -1,4 +1,4 @@
-import { mountWorld } from "./world.js";
+import { enterWall } from "./wall-lock.js";
 import { occasion, dates, mood } from "./companion.js";
 import { balanced } from "./work.js";
 import {
@@ -75,50 +75,73 @@ export function world({ p, book, idx, modal, save, render, start }) {
     )
     .reverse()
     .map((n) => n.text);
-  return mountWorld(el, {
-    start: start || "wall",
-    today: day,
-    occasion:
-      special ||
-      (conditionsNow.includes("13:14")
-        ? "13:14 · 今天也偏爱你"
-        : returning
-          ? "好久不见，窗边的位置还在"
-          : ""),
-    theme: Number(document.body.dataset.theme),
-    pose: mood(p, day, new Date().getHours()),
-    room: p.room,
-    decor: p.decor,
-    shelf: p.shelf,
-    days: idx.days.size,
-    dates: dates(p, day).join(" · "),
-    conditions: conditionsNow,
-    letters,
-    gifts: p.gifts,
-    opened: p.opened,
-    secure: protectedBook(),
-    months: [...new Set([day.slice(0, 7), ...idx.months.keys()])]
-      .sort()
-      .reverse(),
-    async save(patch) {
-      check(el.isConnected, "请重新打开彩蛋墙");
-      const next = checkedProfile({ ...p, ...patch });
-      check(!next.gifts.length || protectedBook(), "请先开启本机加密");
-      await save({ profile: next });
-      p = next;
-      render();
-    },
-    async receive(file, password) {
-      check(file.size < 7000000, "礼物过大");
-      const data = await read(await file.text(), password, true, "gift");
-      check(
-        !data.records.length &&
-          data.profile.gifts.length >= 1 &&
-          data.profile.gifts.length <= 24,
-        "请选择含 1 到 24 封信的礼物文件",
-      );
-      return data.profile.gifts;
-    },
+  return enterWall(el, (mountWorld, builtIn, revoke, remembered) => {
+    const ids = new Set(builtIn.map((g) => g.id));
+    const original = new Set(p.gifts.map((g) => g.id));
+    return mountWorld(el, {
+      builtIn: [...ids],
+      revoke,
+      remembered,
+      start: start || "wall",
+      today: day,
+      occasion:
+        special ||
+        (conditionsNow.includes("13:14")
+          ? "13:14 · 今天也偏爱你"
+          : returning
+            ? "好久不见，窗边的位置还在"
+            : ""),
+      theme: Number(document.body.dataset.theme),
+      pose: mood(p, day, new Date().getHours()),
+      room: p.room,
+      decor: p.decor,
+      shelf: p.shelf,
+      days: idx.days.size,
+      dates: dates(p, day).join(" · "),
+      conditions: conditionsNow,
+      letters,
+      gifts: [...p.gifts, ...builtIn.filter((g) => !original.has(g.id))],
+      opened: [
+        ...new Set([
+          ...p.opened,
+          ...(p.wallOpened || []).filter((id) => ids.has(id)),
+        ]),
+      ],
+      secure: protectedBook(),
+      months: [...new Set([day.slice(0, 7), ...idx.months.keys()])]
+        .sort()
+        .reverse(),
+      async save(patch) {
+        check(el.isConnected, "请重新打开彩蛋墙");
+        // Built-in letters stay encrypted in the release, never in a plain book.
+        if (patch.gifts)
+          patch.gifts = patch.gifts.filter(
+            (g) => !ids.has(g.id) || original.has(g.id),
+          );
+        if (patch.opened) {
+          patch.wallOpened = patch.opened.filter((id) => ids.has(id));
+          patch.opened = patch.opened.filter(
+            (id) => !ids.has(id) || original.has(id),
+          );
+        }
+        const next = checkedProfile({ ...p, ...patch });
+        check(!next.gifts.length || protectedBook(), "请先开启本机加密");
+        await save({ profile: next });
+        p = next;
+        render();
+      },
+      async receive(file, password) {
+        check(file.size < 7000000, "礼物过大");
+        const data = await read(await file.text(), password, true, "gift");
+        check(
+          !data.records.length &&
+            data.profile.gifts.length >= 1 &&
+            data.profile.gifts.length <= 24,
+          "请选择含 1 到 24 封信的礼物文件",
+        );
+        return data.profile.gifts;
+      },
+    });
   });
 }
 export function partition({

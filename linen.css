@@ -431,3 +431,27 @@ body[data-theme="5"]:not(.classic) nav .add svg {
     }
   }
 }
+#wallGate .scene {
+  height: 152px;
+  aspect-ratio: auto;
+  background-position: 0 0;
+}
+#wallGate .scene .cat {
+  width: 117px;
+  margin-bottom: 3px;
+  background-position: 50% 100%;
+}
+#wallGate h3 {
+  text-align: center;
+  margin-bottom: 8px;
+}
+#wallGate p {
+  color: var(--muted);
+  line-height: 1.7;
+}
+#wallGate [role="alert"] {
+  color: var(--rose);
+}
+#wallGate input {
+  letter-spacing: 0.06em;
+}
