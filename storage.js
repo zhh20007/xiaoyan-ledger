@@ -1,3 +1,6 @@
+export const personalLedger =
+  typeof location !== "undefined" &&
+  new URLSearchParams(location.search).get("ledger") === "personal";
 import { derive, validate, check, validPhoto } from "./ledger.js";
 let db, secret, salt;
 const utf = new TextEncoder();
@@ -11,7 +14,9 @@ const day = () => {
 };
 const signal =
   typeof window !== "undefined" && "BroadcastChannel" in window
-    ? new BroadcastChannel("xiaoyan-vault")
+    ? new BroadcastChannel(
+        personalLedger ? "xiaoyan-vault-personal" : "xiaoyan-vault",
+      )
     : null;
 if (signal) signal.onmessage = () => location.reload();
 export const protectedBook = () => !!secret;
@@ -271,7 +276,10 @@ function get(key) {
 }
 export async function openLedger(lazy = false) {
   db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open("xiaoyan-ledger", 6);
+    const req = indexedDB.open(
+      personalLedger ? "xiaoyan-ledger-personal" : "xiaoyan-ledger",
+      7,
+    );
     req.onupgradeneeded = () => {
       for (const area of areas)
         if (!req.result.objectStoreNames.contains(area))
@@ -508,7 +516,16 @@ export async function protect(book, pass) {
   }
   for (const d of await historyDays())
     past.push({ day: d, book: await repack(await restoreDay(d)) });
+  await pendingDraft.catch(() => {});
+  const drafts = [];
+  for (const name of ["entryDraft", "scanDraft"]) {
+    const raw = await get(name);
+    const draft = await unseal(raw, secret);
+    if (draft) drafts.push([name, await seal(draft, key, s)]);
+  }
   await transaction(book.revision, (store, h, before, tx) => {
+    for (const k of ["entryDraft", "scanDraft"]) store.delete(k);
+    for (const [name, payload] of drafts) store.put(payload, name);
     for (const area of areas) tx.objectStore(area).clear();
     for (const batch of batches) persist(tx, batch);
     store.put(now, "current");
@@ -521,4 +538,22 @@ export async function protect(book, pass) {
   salt = s;
   signal?.postMessage("lock");
   return next;
+}
+
+// Drafts stay outside snapshots and are sealed with the ledger's active key.
+let pendingDraft = Promise.resolve();
+export function writeDraft(data, revision, name = "entryDraft") {
+  pendingDraft = pendingDraft
+    .catch(() => {})
+    .then(async () => {
+      const payload = data && (await seal({ data, revision }, secret, salt));
+      await transaction(revision, (s) =>
+        payload ? s.put(payload, name) : s.delete(name),
+      );
+    });
+  return pendingDraft;
+}
+export async function readDraft(name = "entryDraft") {
+  await pendingDraft.catch(() => {});
+  return (await unseal(await get(name), secret))?.data;
 }

@@ -92,7 +92,9 @@ export function matchBills(table, method, rows) {
     "未找到交易时间、收/支和金额列，请选择解压后的微信或支付宝明细",
   );
   const h = table[start];
-  const existing = new Map(),
+  const days = new Map(),
+    candidates = new Map(),
+    existing = new Map(),
     key = (date, type, fen) => [date, type, fen].join("|");
   for (const r of rows)
     for (const p of r.split.length ? r.split : [r])
@@ -102,6 +104,11 @@ export function matchBills(table, method, rows) {
           r.type === "expense" || p.fen < 0 ? "expense" : "income",
           Math.abs(p.fen),
         );
+        const dayKey = k.slice(0, k.lastIndexOf("|"));
+        if (!days.has(dayKey)) days.set(dayKey, []);
+        days.get(dayKey).push([Math.abs(p.fen), r.id]);
+        if (!candidates.has(k)) candidates.set(k, []);
+        candidates.get(k).push(r);
         existing.set(k, (existing.get(k) || 0) + 1);
       }
   const entries = [],
@@ -156,7 +163,32 @@ export function matchBills(table, method, rows) {
       k = key(date, type, fen),
       n = existing.get(k) || 0;
     if (n) existing.set(k, n - 1);
+    const list = candidates.get(k) || [],
+      time = parts[4]?.padStart(5, "0") || "",
+      reference = get(/^(交易单号|交易订单号|商户单号|交易号)$/)
+        .trim()
+        .slice(0, 100);
+    const exact = reference
+      ? list.filter((r) => r.reference === reference)
+      : [];
+    const sameTime = time
+      ? list.filter((r) => r.time?.slice(0, 5) === time)
+      : [];
+    const base = exact.length ? exact : sameTime.length ? sameTime : list;
+    const similar = base.filter((r) => r.item === item);
+    const best = similar.length ? similar : base;
+    const evidence = exact.length
+      ? "编号相同"
+      : sameTime.length
+        ? "同一分钟"
+        : list.length
+          ? "仅日期和金额相同"
+          : "";
     entries.push({
+      reference,
+      evidence: evidence + (similar.length ? " · 事项相同" : ""),
+      candidates: best.slice(0, 5).map((r) => r.id),
+      ambiguous: best.length > 1,
       date,
       type,
       method,
@@ -175,6 +207,33 @@ export function matchBills(table, method, rows) {
         " 元",
     });
   }
+  // A pair is only a lead. Never consume a pair as a confirmed match.
+  let remainingChecks = 200000;
+  for (const e of entries) {
+    if (e.candidates.length || remainingChecks <= 0) continue;
+    const wanted = cents(e.amount),
+      seen = new Map();
+    for (const [n, id] of days.get(e.date + "|" + e.type) || []) {
+      if (--remainingChecks < 0) break;
+      const prior = seen.get(wanted - n);
+      if (prior && prior !== id) {
+        e.candidates = [prior, id];
+        e.ambiguous = true;
+        e.evidence = "两笔合计相符，待确认";
+        break;
+      }
+      seen.set(n, id);
+    }
+  }
+  const assigned = new Map();
+  for (const e of entries)
+    if (e.candidates.length === 1) {
+      const other = assigned.get(e.candidates[0]);
+      if (other) {
+        other.ambiguous = e.ambiguous = true;
+      }
+      assigned.set(e.candidates[0], e);
+    }
   check(entries.length + skipped.length <= 10000, "账单过长，请按月分批导入");
   return {
     entries,

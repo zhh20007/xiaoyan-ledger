@@ -46,6 +46,8 @@ export function conditions(p, started, now = new Date()) {
     Date.parse(d) - Date.parse(p.anniversary) >= 99 * 86400000
   )
     list.push("相伴百天");
+  if (closes.length >= 30) list.push("三十次对平");
+  if ((p.memories || []).some((x) => x.date === d)) list.push("写下心情");
   if (returning) list.push("久别重逢");
   return list;
 }
@@ -87,6 +89,7 @@ export function world({ p, book, idx, modal, save, render, start }) {
     pose: mood(p, day, new Date().getHours()),
     room: p.room,
     decor: p.decor,
+    shelf: p.shelf,
     days: idx.days.size,
     dates: dates(p, day).join(" · "),
     conditions: conditionsNow,
@@ -129,8 +132,8 @@ export function partition({
   const work = scope === "work",
     name = work ? "工作账本" : "私人空间";
   check(work || protectedBook(), "请先开启本机加密");
-  const select = ({ plans, closes, workMode, ...personal }) =>
-    work ? { plans, closes } : personal;
+  const select = ({ plans, closes, ops, workMode, ...personal }) =>
+    work ? { plans, closes, ops } : personal;
   formPage(
     (out ? "备份" : "恢复") + name,
     "<p>" +

@@ -1,10 +1,10 @@
-import { hydrate } from "./storage.js";
+import { hydrate, writeDraft } from "./storage.js";
 import { receipt } from "./receipt.js";
 import I from "./icons.js";
 import { check, cents, kinds } from "./ledger.js";
 import { calculate, duplicate } from "./tools.js";
 import { celebrate } from "./companion.js";
-import { $, today, esc, amount, icon, btn, tabs } from "./ui.js";
+import { field, $, today, esc, amount, icon, btn, tabs } from "./ui.js";
 export function editEntry(
   {
     book,
@@ -17,7 +17,7 @@ export function editEntry(
     remaining,
     modal,
     run,
-    save,
+    saveEntry,
     savedDate,
     finish,
     toast,
@@ -30,7 +30,7 @@ export function editEntry(
     if (seed)
       r = {
         ...seed,
-        time: new Date().toTimeString().slice(0, 5),
+        time: seed.resume ? seed.time : new Date().toTimeString().slice(0, 5),
         date: seed.date || today(),
         split: seed.split || [],
         note: seed.note || "",
@@ -58,7 +58,11 @@ export function editEntry(
           : "") +
         (locked ? "<p>退款会从暂收中扣除</p>" : tabs("kind", kinds, type)) +
         '<label class="cash">金额（元）<input aria-label="金额" required name="amount" inputmode="decimal" placeholder="0.00" value="' +
-        (r ? amount(r.fen) : parent ? amount(limit) : "") +
+        (r
+          ? esc(seed?.raw ?? (r.fen ? amount(r.fen) : ""))
+          : parent
+            ? amount(limit)
+            : "") +
         '"></label><label>事项<input required name="item" maxlength="100" placeholder="选择或输入事项" value="' +
         esc(r?.item || parent?.item || "") +
         '"></label><div class="chips" id="items"></div><label>收付方式<input name="method" placeholder="请选择实际渠道" required maxlength="60" value="' +
@@ -74,7 +78,7 @@ export function editEntry(
         '><summary>拆分收付方式</summary><div id="parts"></div>' +
         btn("part", "＋ 添加拆分", "text") +
         '</details><div class="pair"><label>日期<input type="date" required name="date" value="' +
-        (r?.date || initialDate) +
+        esc(r?.date || initialDate) +
         '"></label><label>时间<input type="time" name="time" value="' +
         esc(r ? r.time.slice(0, 5) : new Date().toTimeString().slice(0, 5)) +
         '"></label></div><label>备注<input name="note" placeholder="选填" value="' +
@@ -83,8 +87,44 @@ export function editEntry(
         (editing && r.photo
           ? '<label>已有票据，选择新图可替换<select name="removePhoto"><option value="">保留</option><option value="yes">移除</option></select></label>'
           : "") +
+        "<details " +
+        (r?.party || r?.reference || r?.dueDate ? "open" : "") +
+        "><summary>业务对象、编号与到期日</summary>" +
+        field(
+          "房号 / 客户简称",
+          "party",
+          r?.party || "",
+          "text",
+          'maxlength="100"',
+        ) +
+        field(
+          "车牌 / 票号 / 收费月份",
+          "reference",
+          r?.reference || "",
+          "text",
+          'maxlength="100"',
+        ) +
+        field(
+          "自定义字段名",
+          "fieldName",
+          r?.fieldName || "",
+          "text",
+          'maxlength="40"',
+        ) +
+        field(
+          "字段内容",
+          "fieldValue",
+          r?.fieldValue || "",
+          "text",
+          'maxlength="120"',
+        ) +
+        field("跟进日期", "dueDate", r?.dueDate || "", "date") +
+        "</details>" +
+        (!editing && !locked && !seed?.refundOf && !seed?.obligation
+          ? '<small id="draft16" role="status">自动暂存文字和金额，照片请重新选择</small>'
+          : "") +
         '<footer><button class="primary">保存</button>' +
-        (!r && !parent
+        (!editing && !locked && !seed?.obligation && !seed?.refundOf
           ? '<button value="more" class="secondary">保存并继续</button>'
           : "") +
         "</footer></form>",
@@ -109,6 +149,66 @@ export function editEntry(
     }
     change(type);
     keypad(f);
+    const status = f.querySelector("#draft16");
+    let pending = Promise.resolve();
+    function suggestAmounts() {
+      const values = [
+        ...new Set(
+          rows
+            .filter(
+              (x) =>
+                x.type === type &&
+                x.item === f.elements.namedItem("item").value &&
+                x.fen > 0,
+            )
+            .map((x) => amount(x.fen)),
+        ),
+      ].slice(0, 4);
+      f.querySelector(".amounts16").innerHTML = values
+        .map((n) => btn("amount16:" + n, "¥" + n))
+        .join("");
+    }
+    f.querySelector(".keypad").after(
+      Object.assign(document.createElement("div"), {
+        className: "chips amounts16",
+      }),
+    );
+    suggestAmounts();
+    const capture = () => {
+      if (!status || !f.isConnected) return;
+      const v = Object.fromEntries(new FormData(f));
+      const draft = {
+        type,
+        raw: v.amount,
+        item: v.item,
+        method: v.method,
+        note: v.note,
+        date: v.date,
+        time: v.time,
+        party: v.party,
+        reference: v.reference,
+        dueDate: v.dueDate,
+        fieldName: v.fieldName,
+        fieldValue: v.fieldValue,
+        cycle: seed?.cycle || "",
+        plan: currentPlan,
+        parts: [...f.querySelectorAll("#parts .pair")].map((el) => [
+          el.children[0].value,
+          el.children[1].value,
+        ]),
+      };
+      status.textContent = "暂存中…";
+      pending = writeDraft(draft, book.revision)
+        .then(() => (status.textContent = "已暂存 · 照片需重选"))
+        .catch(
+          () => (status.textContent = "暂存失败，请保留本页并核对其他窗口"),
+        );
+    };
+    f.addEventListener("input", capture);
+    f.addEventListener("click", (e) => {
+      if (e.target.closest("button[data-a]")) queueMicrotask(capture);
+    });
+
     function syncMethod() {
       const splitMode = !!$("#parts .pair");
       const method = f.elements.namedItem("method");
@@ -131,6 +231,11 @@ export function editEntry(
       );
     }
     part.forEach(add);
+    for (const [method, n] of seed?.parts || []) {
+      add({ method, fen: 0 });
+      $("#parts").lastElementChild.children[1].value = n;
+      $("#parts").closest("details").open = true;
+    }
     syncMethod();
     let chosen = false;
     f.elements.namedItem("method").oninput = () => (chosen = true);
@@ -155,6 +260,8 @@ export function editEntry(
           x.classList.toggle("choice", x === b),
         );
       }
+      if (a === "item" || a === "kind") suggestAmounts();
+      if (a === "amount16") f.elements.namedItem("amount").value = v;
       if (a === "part") add();
       if (a === "remove") b.parentNode.remove();
       if (a === "remove" || a === "part") syncMethod();
@@ -190,9 +297,28 @@ export function editEntry(
         const [photo, ...morePhotos] = images;
         if (!f.isConnected) return;
         const entry = {
-          ...(photo ? { photo } : {}),
+          ...(photo
+            ? {
+                photo,
+                ...(editing && !files.length && r.print16
+                  ? { print16: r.print16 }
+                  : {}),
+              }
+            : {}),
           ...(morePhotos.length ? { morePhotos } : {}),
           id: r?.id || crypto.randomUUID(),
+          ...(editing || seed?.related
+            ? Object.fromEntries(
+                ["obligation", "refundOf", "cycle", "group"]
+                  .filter((k) => r?.[k])
+                  .map((k) => [k, r[k]]),
+              )
+            : {}),
+          ...Object.fromEntries(
+            ["party", "reference", "dueDate", "fieldName", "fieldValue"]
+              .filter((k) => v[k]?.trim())
+              .map((k) => [k, v[k].trim()]),
+          ),
           plan: currentPlan,
           type,
           item: v.item.trim(),
@@ -213,15 +339,33 @@ export function editEntry(
           !confirm("同日已有相同金额、事项和方式，仍要保存这笔吗？")
         )
           return;
-        await save({
-          records: editing
-            ? book.records.map((x) => (x.id === r.id ? entry : x))
-            : [...book.records, entry],
-        });
+        check(
+          !!v.fieldName.trim() === !!v.fieldValue.trim(),
+          "请同时填写字段名与内容",
+        );
+        await pending;
+        if ((r?.refundOf || r?.obligation) && r.type !== type)
+          throw Error("关联款项不可更改方向");
+        const revision = await saveEntry(entry, editing ? r : null);
+        if (status)
+          await writeDraft(null, revision).catch(() =>
+            toast("草稿未清除，请勿重复保存"),
+          );
         savedDate(v.date);
         finish("已保存");
         celebrate(profile);
-        if (e.submitter?.value === "more") again(type);
+        if (
+          !profile.quiet &&
+          !matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+          navigator.vibrate?.(12);
+        if (e.submitter?.value === "more")
+          again(type, null, null, {
+            date: v.date,
+            item: entry.item,
+            method: split.length ? "" : entry.method,
+            raw: "",
+          });
       });
     };
   }

@@ -1,4 +1,4 @@
-import { spoken } from "./assistant.js";
+import { spoken, spokenSplit } from "./assistant.js";
 import { check, cents, kinds, validDate } from "./ledger.js";
 export function calculate(raw) {
   const expr = raw
@@ -19,6 +19,15 @@ export function calculate(raw) {
   return n;
 }
 export function parseLines(text, date, yesterday) {
+  if (text.includes("其中")) {
+    const blocks = text.split(/(?:，|,)?另外/);
+    const split = spokenSplit(blocks[0], date);
+    if (split)
+      return [
+        split,
+        ...blocks.slice(1).flatMap((x) => parseLines(x, date, yesterday)),
+      ];
+  }
   const lines = text
     .replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1")
     .split(/[，,。；;\n]+/)
@@ -315,6 +324,9 @@ export async function recognize(
           text: data.lines
             .map((row) => row.map((box) => box.text).join(" "))
             .join("\n"),
+          lines: data.lines,
+          width: data.width,
+          height: data.height,
           adjusted: data.adjusted,
           rotation: data.rotation,
           engine: "PP-OCRv4",

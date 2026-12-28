@@ -1,4 +1,5 @@
-import { hydrate } from "./storage.js";
+import { inspectLines, fingerprint, similar } from "./scan16.js";
+import { hydrate, readDraft, writeDraft } from "./storage.js";
 import { suggest } from "./assistant.js";
 import { receipt } from "./receipt.js";
 import { check, cents, kinds } from "./ledger.js";
@@ -18,14 +19,17 @@ export function createIntake({
   toast,
 }) {
   let drafts = [],
-    single;
+    single,
+    queueId;
   function smart() {
+    queueId = null;
     modal(
       "一句话记账",
-      '<p>可以用键盘上的麦克风口述，或一次选 1 至 8 张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
+      '<p>可以用键盘上的麦克风口述，或一次选 1 至 30 张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
         I.upload +
-        ' 拍照或选择票据<input type="file" accept="image/*" id="photo" multiple></label><p id="scanning" role="status"></p><img hidden id="ticketPreview" alt="票据原图"><button hidden class="secondary" type="button" id="original151">用未裁剪原图重识别</button><button hidden type="button" id="turnPhoto">顺时针转 90° 重识别</button><button hidden type="button" id="resetPhoto">返回文字输入</button>' +
-        btn("parse", "拆成待确认账目", "primary"),
+        ' 拍照或选择票据<input type="file" accept="image/*" id="photo" multiple></label><button type="button" hidden id="pause16">暂停队列</button><div id="lines16"></div><p id="scanning" role="status"></p><img hidden id="ticketPreview" alt="票据原图"><button hidden class="secondary" type="button" id="original151">用未裁剪原图重识别</button><button hidden type="button" id="turnPhoto">顺时针转 90° 重识别</button><button hidden type="button" id="resetPhoto">返回文字输入</button>' +
+        btn("parse", "拆成待确认账目", "primary") +
+        '<button type="button" class="secondary" hidden id="resume16">继续上次批量识票</button><button type="button" class="text" hidden id="drop16">清除批量草稿</button>',
     );
     const el = $("#sentence"),
       status = $("#scanning");
@@ -35,6 +39,12 @@ export function createIntake({
       reset = $("#resetPhoto"),
       original = $("#original151"),
       preview = $("#ticketPreview");
+    const pause = $("#pause16");
+    let paused = false;
+    pause.onclick = () => {
+      paused = !paused;
+      pause.textContent = paused ? "继续识别" : "暂停队列";
+    };
     let file,
       task,
       url,
@@ -57,6 +67,7 @@ export function createIntake({
         adjusted = null;
       }
       if (url) preview.src = url;
+      $("#lines16").replaceChildren();
       original.hidden = true;
       el.value = "";
       el.placeholder = "可对照照片修改识别文字";
@@ -81,6 +92,17 @@ export function createIntake({
           preview.src = adjusted;
           original.hidden = false;
         }
+        inspectLines(result, $("#lines16"), preview.src, async (groups) => {
+          try {
+            const photo = await receipt(file);
+            await hydrate(current().records);
+            if (signal.aborted || !preview.isConnected) return;
+            drafts = groups.map((text) => ({ ...ticketDraft(text), photo }));
+            review();
+          } catch (e) {
+            toast(e.message);
+          }
+        });
         angle = result.rotation;
         el.value = result.text;
         rotate.hidden = result.engine !== "PP-OCRv4";
@@ -101,48 +123,113 @@ export function createIntake({
           el.disabled = parse.disabled = rotate.disabled = false;
       }
     }
+    const resume = $("#resume16"),
+      drop = $("#drop16");
+    readDraft("scanDraft")
+      .then((q) => {
+        if (q && resume.isConnected) resume.hidden = drop.hidden = false;
+      })
+      .catch(() => toast("请检查批量草稿"));
+    drop.onclick = async () => {
+      if (confirm("只清除尚未入账的批量识票草稿？"))
+        try {
+          await writeDraft(null, current().revision, "scanDraft");
+          resume.hidden = drop.hidden = true;
+        } catch (e) {
+          toast(e.message);
+        }
+    };
+    resume.onclick = () => batch();
+    async function batch(files) {
+      task?.abort();
+      task = new AbortController();
+      const { signal } = task;
+      el.disabled =
+        parse.disabled =
+        rotate.disabled =
+        photo.disabled =
+        resume.disabled =
+        drop.disabled =
+          true;
+      reset.hidden = false;
+      try {
+        let q = await readDraft("scanDraft");
+        if (files) {
+          if (q && !confirm("新批次将替换上次未完成的识别草稿，继续吗？")) {
+            smart();
+            return;
+          }
+          const images = [];
+          for (const [i, file] of files.entries()) {
+            if (signal.aborted) return;
+            status.textContent = "准备图片 " + (i + 1) + " / " + files.length;
+            images.push(await receipt(file).catch(() => ""));
+          }
+          q = { images, entries: [], id: crypto.randomUUID() };
+          if (signal.aborted) return;
+          await writeDraft(q, current().revision, "scanDraft");
+        }
+        check(q, "未找到批量草稿");
+        queueId = q.id;
+        pause.hidden = false;
+        for (let i = q.entries.length; i < q.images.length; i++) {
+          while (paused && !signal.aborted)
+            await new Promise((done) => setTimeout(done, 180));
+          if (signal.aborted) return;
+          status.textContent = "本机识别 " + (i + 1) + " / " + q.images.length;
+          const image = q.images[i];
+          let result = {};
+          if (image) {
+            const blob =
+              files?.[i] ||
+              new Blob(
+                [
+                  Uint8Array.from(atob(image.split(",")[1]), (x) =>
+                    x.charCodeAt(0),
+                  ),
+                ],
+                { type: "image/jpeg" },
+              );
+            result = await recognize(blob, () => {}, null, signal).catch(
+              () => ({ text: "" }),
+            );
+          }
+          if (signal.aborted) return;
+          q.entries.push({
+            ...ticketDraft(result.text || ""),
+            line:
+              "第 " +
+              (i + 1) +
+              " 张 · " +
+              (result.quality || "") +
+              (result.text || "读取失败，请手填或移除此笔"),
+            print16: image ? await fingerprint(image).catch(() => "") : "",
+          });
+          if (signal.aborted) return;
+          await writeDraft(q, current().revision, "scanDraft");
+        }
+        await hydrate(current().records);
+        if (signal.aborted) return;
+        drafts = q.entries.map((e, i) => ({ ...e, photo: q.images[i] }));
+        review();
+      } catch (e) {
+        if (!signal.aborted) {
+          status.textContent = e.message;
+          el.disabled =
+            parse.disabled =
+            photo.disabled =
+            resume.disabled =
+            drop.disabled =
+              false;
+        }
+      }
+    }
     photo.onchange = () => {
       if (photo.files.length > 1) {
         const files = [...photo.files];
         photo.value = "";
-        if (files.length > 8) return toast("每次最多 8 张");
-        task?.abort();
-        task = new AbortController();
-        const { signal } = task;
-        el.disabled = parse.disabled = rotate.disabled = photo.disabled = true;
-        reset.hidden = false;
-        (async () => {
-          const entries = [];
-          for (const [i, f] of files.entries()) {
-            status.textContent = "本机识别 " + (i + 1) + " / " + files.length;
-            const image = await receipt(f);
-            if (signal.aborted) return;
-            const result = await recognize(f, () => {}, null, signal).catch(
-              () => ({ text: "" }),
-            );
-            if (signal.aborted) return;
-            const draft = ticketDraft(result.text);
-            entries.push({
-              ...draft,
-              photo: image,
-              line:
-                "第 " +
-                (i + 1) +
-                " 张 · " +
-                (result.quality || "") +
-                draft.line,
-            });
-          }
-          await hydrate(current().records);
-          if (signal.aborted) return;
-          drafts = entries;
-          review();
-        })().catch((e) => {
-          if (!signal.aborted) {
-            status.textContent = e.message;
-            el.disabled = parse.disabled = photo.disabled = false;
-          }
-        });
+        if (files.length > 30) return toast("每次最多 30 张");
+        batch(files);
         return;
       }
       const chosen = photo.files[0];
@@ -180,7 +267,12 @@ export function createIntake({
         }
     const seen = drafts.map((d) => {
       if (!d.photo) return false;
-      const same = photos.has(d.photo);
+      const same =
+        photos.has(d.photo) ||
+        (!!d.print16 &&
+          current().records.some(
+            (x) => x.photo && similar(d.print16, x.print16),
+          ));
       photos.add(d.photo);
       return same;
     });
@@ -235,7 +327,7 @@ export function createIntake({
               (d.receipt ? "票据 · " : "原文 · ") +
               esc(d.line) +
               (d.learned ? " · 按过往同名账目推荐" : "") +
-              (seen[i] ? " · 已出现相同照片，请核对" : "") +
+              (seen[i] ? " · 已出现相同照片或相似票据，请核对" : "") +
               "</small>" +
               (d.refund
                 ? "<p>疑似退押金，请移除这行并从押金管理的原账退款。</p>"
@@ -269,7 +361,22 @@ export function createIntake({
               ) +
               '</div><div class="pair">' +
               field("事项", "i" + i, d.item, "text", "required") +
-              field("方式", "m" + i, d.method, "text", "required") +
+              field(
+                "方式",
+                "m" + i,
+                d.method,
+                "text",
+                d.split?.length ? "readonly" : "required",
+              ) +
+              (d.split?.length
+                ? "<p>" +
+                  esc(
+                    d.split
+                      .map((x) => x.method + " " + (x.fen / 100).toFixed(2))
+                      .join(" · "),
+                  ) +
+                  "</p>"
+                : "") +
               "</div>" +
               field("日期", "d" + i, d.date, "date", "required") +
               (d.receipt
@@ -295,7 +402,9 @@ export function createIntake({
           );
           const entry = {
             id: crypto.randomUUID(),
-            ...(d.photo ? { photo: d.photo } : {}),
+            ...(d.photo
+              ? { photo: d.photo, ...(d.print16 ? { print16: d.print16 } : {}) }
+              : {}),
             type: v["k" + i],
             item: v["i" + i].trim(),
             fen: cents(v["n" + i]),
@@ -303,10 +412,11 @@ export function createIntake({
             time:
               (d.receipt ? v["t" + i] : d.time) ||
               new Date().toTimeString().slice(0, 5),
+            ...(d.reference ? { reference: d.reference } : {}),
             method: v["m" + i].trim(),
             note: "",
             parent: "",
-            split: [],
+            split: d.split || [],
             deleted: false,
             stamp: Date.now(),
           };
@@ -326,6 +436,15 @@ export function createIntake({
         )
           return;
         await save({ records: next });
+        if (queueId) {
+          try {
+            if ((await readDraft("scanDraft"))?.id === queueId)
+              await writeDraft(null, current().revision, "scanDraft");
+          } catch {
+            toast("批量草稿未清除，请核对防止重复入账");
+          }
+          queueId = null;
+        }
         saved(next.at(-1).date);
         drafts = [];
         finish("已记好");
@@ -363,6 +482,9 @@ export function createIntake({
         if (single && drafts[0]?.receipt) {
           try {
             drafts[0].photo = await receipt(single);
+            drafts[0].print16 = await fingerprint(drafts[0].photo).catch(
+              () => "",
+            );
           } catch {
             if (!confirm("这张图片无法压缩，继续仅保存账目吗？")) return;
           }
@@ -395,6 +517,7 @@ export function createIntake({
       return review();
     },
     discard() {
+      queueId = null;
       drafts = [];
       single = null;
     },

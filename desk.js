@@ -227,7 +227,13 @@ export function desk({
             : "<p>差额已保存，请复核。</p>" +
               btn("deskAudit", "排查异常", "text") +
               clues(day, c));
-        if (balanced(c)) celebrate(profile);
+        if (balanced(c)) {
+          $("#diff").insertAdjacentHTML(
+            "beforeend",
+            btn("hub:end", "继续收工检查", "secondary"),
+          );
+          celebrate(profile);
+        }
         $("#diff").scrollIntoView({ block: "nearest" });
       },
     );
@@ -399,6 +405,13 @@ export function desk({
     const dates = entries.map((e) => e.date).sort(),
       rest = unmatched.filter(([d]) => d >= dates[0] && d <= dates.at(-1));
     const count = entries.filter((e) => e.matched).length;
+    const lookup = new Map(rows.map((r) => [r.id, r]));
+    const describe = (e) =>
+      (e.candidates || [])
+        .map((id) => lookup.get(id))
+        .filter(Boolean)
+        .map((r) => [r.time, r.item, money(r.fen)].join(" "))
+        .join("、");
     formPage(
       "账单比对",
       "<p>可能匹配 " +
@@ -408,6 +421,7 @@ export function desk({
         " 笔 · 跳过 " +
         skipped.length +
         " 行。按日期、渠道、方向和金额逐一匹配，仅供参考。请选择需补记的交易，最多 50 笔。</p>" +
+        '<button type="button" class="secondary" id="record16">保存进度（最多 50 笔，超出存摘要）</button>' +
         "<details><summary>账本单边记录与跳过原因</summary><p>仅列明细起止日期内未配对的本机记录。</p>" +
         rest
           .map(
@@ -422,12 +436,21 @@ export function desk({
             (e, i) =>
               '<label class="pick"><input type="checkbox" name="pick" value="' +
               i +
-              '"><span>' +
+              (e.picked ? '" checked><span>' : '"><span>') +
               esc(e.line) +
               " · " +
               esc(e.item) +
               "<small>" +
-              (e.matched ? "可能已记" : "可能漏记") +
+              (e.ambiguous
+                ? "多笔候选，需人工核对"
+                : e.matched
+                  ? "可能已记"
+                  : "可能漏记") +
+              esc(" " + e.time + " " + e.evidence + " " + e.reference) +
+              (e.candidates?.length
+                ? "<br>本机候选 " +
+                  esc(describe(e) || "原记录已改变，请重新导入")
+                : "") +
               "</small></span></label>",
           )
           .join(""),
@@ -437,7 +460,7 @@ export function desk({
         check(ids.length && ids.length <= 50, "请选择 1 到 50 笔");
         const chosen = ids.map((i) => entries[i]);
         if (
-          chosen.some((e) => e.matched) &&
+          chosen.some((e) => e.matched || e.ambiguous) &&
           !confirm("包含可能已记的交易，继续核对吗？")
         )
           return;
@@ -445,6 +468,43 @@ export function desk({
         review(chosen);
       },
     );
+    $("#record16").onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      const selected = new Set(
+        new FormData($("#sheet")).getAll("pick").map(Number),
+      );
+      const snapshot =
+        entries.length <= 50
+          ? JSON.stringify(
+              entries.map((x, i) => ({ ...x, picked: selected.has(i) })),
+            )
+          : "";
+      const op = {
+        ...(snapshot && snapshot.length <= 120000 ? { snapshot } : {}),
+        kind: "对账",
+        name: (dates[0] || "") + " 至 " + (dates.at(-1) || ""),
+        date: today(),
+        fen: 0,
+        id: crypto.randomUUID(),
+        matches: count,
+        missing: entries.length - count,
+        ambiguous: entries.filter((x) => x.ambiguous).length,
+        skipped: skipped.length,
+      };
+      try {
+        await save({
+          profile: { ...profile, ops: [op, ...(profile.ops || [])] },
+        });
+        render();
+        toast(
+          op.snapshot
+            ? "已保存本次选择，可从安全检查继续"
+            : "本次仅保存摘要，最多续核 50 笔",
+        );
+      } catch (err) {
+        toast(err.message);
+      }
+    };
   }
   function reports() {
     modal(
@@ -576,6 +636,21 @@ export function desk({
         return deposit(v || "open");
       case "deskAudit":
         return audit();
+      case "deskContinue": {
+        const op = profile.ops?.find((x) => x.id === v && x.kind === "对账");
+        check(op?.snapshot);
+        if (
+          !confirm(
+            "打开的是上次核对快照。后续流水可能已变，请重新检查防止重复入账。",
+          )
+        )
+          return;
+        return billPreview({
+          entries: JSON.parse(op.snapshot),
+          skipped: [],
+          unmatched: [],
+        });
+      }
       case "deskBills":
         return bills();
       case "deskQuick": {

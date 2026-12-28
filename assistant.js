@@ -94,6 +94,8 @@ export function trace(day, lines) {
         gap,
       });
     }
+    if (r.type !== "deposit" && -2 * n === gap)
+      out.push({ r, gap, label: "可能记反收支方向" });
     if (n === gap) out.push({ r, label: "核对是否漏记同额流水", gap });
     seen.set(key, r);
     if (r.type !== "deposit") {
@@ -119,4 +121,58 @@ export function trace(day, lines) {
   return out
     .sort((a, b) => Number(!!(b.to || b.next)) - Number(!!(a.to || a.next)))
     .slice(0, 12);
+}
+
+// Require an explicit total and exactly two labelled portions that add up.
+export function spokenSplit(text, date) {
+  const parts = text
+    .trim()
+    .split(/[，,；;。\n]+/)
+    .filter(Boolean);
+  if (parts.length !== 3 || !/^其中/.test(parts[1])) return null;
+  const [head, ...channels] = parts;
+  const match = head.match(
+    /^(今天|昨天|前天)?(?:早上|上午|下午|晚上)?(?:收了|收到|收入|支出|付了)([零一二两三四五六七八九十百千万点\d.]+)(?:元|块)?([^\d，,]+)$/,
+  );
+  if (!match) return null;
+  const num = (s) => (/^[\d.]+$/.test(s) ? s : chinese(s));
+  const amount = num(match[2]);
+  const split = channels
+    .map((s) =>
+      s.match(
+        /^(?:其中)?(现金|微信|支付宝|银行卡|银行转账)([零一二两三四五六七八九十百千万点\d.]+)(?:元|块)?$/,
+      ),
+    )
+    .map((m) => m && { method: m[1], amount: num(m[2]) });
+  if (
+    !split.every(
+      (x) =>
+        x && /^\d{1,10}(\.\d{1,2})?$/.test(x.amount) && Number(x.amount) > 0,
+    ) ||
+    !/^\d{1,10}(\.\d{1,2})?$/.test(amount) ||
+    split[0].method === split[1].method ||
+    /退|撤|未/.test(head)
+  )
+    return null;
+  if (
+    split.reduce((s, x) => s + Math.round(Number(x.amount) * 100), 0) !==
+    Math.round(Number(amount) * 100)
+  )
+    return null;
+  return {
+    date: spoken(head, date).date,
+    line: text,
+    type: /押金|保证金/.test(head)
+      ? "deposit"
+      : /支出|付了/.test(head)
+        ? "expense"
+        : "income",
+    item: match[3],
+    amount,
+    split: split.map((x) => ({
+      method: x.method,
+      fen: Math.round(Number(x.amount) * 100),
+    })),
+    method: split.map((x) => x.method).join(" + "),
+  };
 }

@@ -5,7 +5,7 @@ export function recordChanges(book, change, reason, replacing) {
   if (reason === "closing" || replacing)
     return [{ at, label: replacing ? "恢复或导入" : "保存日结" }, ...log].slice(
       0,
-      200,
+      2000,
     );
   const old = new Map(book.records.map((r) => [r.id, r]));
   const changes = [];
@@ -20,10 +20,49 @@ export function recordChanges(book, change, reason, replacing) {
         : before.deleted
           ? "恢复"
           : "编辑";
-    changes.push({ label, item: r.item, at, id: r.id });
+    const fields = ({
+      item,
+      fen,
+      method,
+      date,
+      time,
+      type,
+      note,
+      split,
+      deleted,
+      party,
+      fieldName,
+      fieldValue,
+      reference,
+      dueDate,
+    }) => ({
+      item,
+      fen,
+      method,
+      date,
+      time,
+      type,
+      note,
+      split,
+      deleted,
+      party,
+      fieldName,
+      fieldValue,
+      reference,
+      dueDate,
+    });
+    changes.push({
+      label,
+      item: r.item,
+      at,
+      id: r.id,
+      before: before && fields(before),
+      after: fields(r),
+      reason: change.reason16 || "",
+    });
   }
   for (const r of old.values()) changes.push({ label: "清理记录", at });
-  return [...changes, ...log].slice(0, 200);
+  return [...changes, ...log].slice(0, 2000);
 }
 export function logView(log = []) {
   return (

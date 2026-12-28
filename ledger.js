@@ -1,3 +1,4 @@
+import { checkLinks, verifyOps } from "./business.js";
 export const kinds = { income: "收入", expense: "支出", deposit: "暂收" };
 export function check(ok, msg = "备份内容不完整，请检查原文件") {
   if (!ok) throw Error(msg);
@@ -34,6 +35,7 @@ function string(s) {
 const validatedPhoto = new WeakMap();
 export function validate(rows) {
   check(Array.isArray(rows));
+  const refunds = new Map();
   const ids = new Map(),
     used = new Map();
   let volume = 0;
@@ -88,6 +90,25 @@ export function validate(rows) {
         ) && r.split.reduce((n, p) => n + p.fen, 0) === r.fen,
         "拆分金额与总额不一致",
       );
+    if (r.print16 !== undefined)
+      check(typeof r.print16 === "string" && /^[01]{256}$/.test(r.print16));
+    for (const k of [
+      "refundOf",
+      "party",
+      "dueDate",
+      "reference",
+      "group",
+      "obligation",
+      "cycle",
+      "fieldName",
+      "fieldValue",
+    ])
+      if (r[k] !== undefined)
+        check(typeof r[k] === "string" && r[k].length <= 256, "业务字段无效");
+    if (r.refundOf && !r.deleted) {
+      check(r.type === "expense");
+      refunds.set(r.refundOf, (refunds.get(r.refundOf) || 0) + r.fen);
+    }
     if (r.parent) {
       check(r.fen < 0);
       if (!r.deleted) used.set(r.parent, (used.get(r.parent) || 0) - r.fen);
@@ -96,6 +117,19 @@ export function validate(rows) {
   for (const r of rows)
     if (r.parent && !r.deleted)
       check(ids.get(r.parent)?.date <= r.date, "退款日期不能早于收押金的日期");
+  for (const [id, n] of refunds) {
+    const original = ids.get(id);
+    check(
+      original &&
+        !original.deleted &&
+        original.type === "income" &&
+        n <= original.fen,
+      "退款超额或原收入不存在",
+    );
+  }
+  for (const r of rows)
+    if (r.refundOf && !r.deleted)
+      check(ids.get(r.refundOf).date <= r.date, "退款不能早于原账");
   for (const [id, n] of used) {
     const p = ids.get(id);
     check(
@@ -180,9 +214,28 @@ export async function derive(pass, salt, iterations) {
 }
 export async function backup(records, pass, profile, scope = "full") {
   check(pass.length >= 8, "密码至少 8 位，请妥善保管");
+  const sixteen =
+    profile &&
+    (profile.shelf ||
+      profile.ops?.length ||
+      profile.memories?.length ||
+      records.some(
+        (r) =>
+          r.fieldName ||
+          r.fieldValue ||
+          r.party ||
+          r.reference ||
+          r.dueDate ||
+          r.refundOf ||
+          r.group ||
+          r.obligation ||
+          r.cycle,
+      ));
   const modern =
     profile &&
-    (profile.album?.length ||
+    (profile.ops?.length ||
+      profile.memories?.length ||
+      profile.album?.length ||
       profile.wishes?.length ||
       (profile.petName && profile.petName !== "小猫") ||
       Object.keys(profile.layouts || {}).length ||
@@ -194,7 +247,7 @@ export async function backup(records, pass, profile, scope = "full") {
     await derive(pass, salt, 600000),
     utf.encode(
       JSON.stringify({
-        version: modern ? 15 : profile ? 14 : 11,
+        version: sixteen ? 16 : modern ? 15 : profile ? 14 : 11,
         scope,
         records: validate(records),
         profile,
@@ -202,7 +255,7 @@ export async function backup(records, pass, profile, scope = "full") {
     ),
   );
   return JSON.stringify({
-    format: modern ? "XY15" : profile ? "XY14" : "XY11",
+    format: sixteen ? "XY16" : modern ? "XY15" : profile ? "XY14" : "XY11",
     salt: encode(salt),
     iv: encode(iv),
     data: encode(new Uint8Array(data)),
@@ -210,12 +263,13 @@ export async function backup(records, pass, profile, scope = "full") {
 }
 export async function read(text, pass, full = false, scope = "full") {
   let o = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const sealed16 = o.format === "XY16";
   const sealed15 = o.format === "XY15";
   const sealed14 = o.format === "XY14";
   const legacy = o.__encrypted === true;
   if (
     legacy ||
-    ["XY10", "XY11", "XY12", "XY13", "XY14", "XY15"].includes(o.format)
+    ["XY10", "XY11", "XY12", "XY13", "XY14", "XY15", "XY16"].includes(o.format)
   ) {
     try {
       let key = await derive(
@@ -234,12 +288,14 @@ export async function read(text, pass, full = false, scope = "full") {
     }
   }
   check(
-    (o.version === 15
-      ? sealed15 && o.scope === scope
-      : o.version === 14
-        ? sealed14 && o.scope === scope
-        : scope === "full") &&
-      [3, 10, 11, 12, 13, 14, 15].includes(o.version) &&
+    (o.version === 16
+      ? sealed16 && o.scope === scope
+      : o.version === 15
+        ? sealed15 && o.scope === scope
+        : o.version === 14
+          ? sealed14 && o.scope === scope
+          : scope === "full") &&
+      [3, 10, 11, 12, 13, 14, 15, 16].includes(o.version) &&
       Array.isArray(o.records),
     "文件用途不符，请检查是否选择了完整备份、分区备份或礼物",
   );
@@ -253,6 +309,7 @@ export async function read(text, pass, full = false, scope = "full") {
   );
 
   const profile = o.version >= 12 ? checkedProfile(o.profile) : null;
+  if (o.version === 16) checkLinks(records, profile?.ops || []);
   return full ? { records, profile } : records;
 }
 export function validPhoto(x) {
@@ -426,7 +483,28 @@ export function checkedProfile(p) {
       avatar <= 9 &&
       ["auto", "sun", "rain", "snow"].includes(weather),
   );
+  check(
+    !p.shelf || (typeof p.shelf === "string" && /^[0-5]{3}$/.test(p.shelf)),
+    "小屋摆设无效",
+  );
+  const ops = verifyOps(p.ops),
+    memories = p.memories ?? [];
+  check(
+    Array.isArray(memories) &&
+      memories.length <= 5000 &&
+      memories.every(
+        (x) =>
+          x &&
+          validDate(x.date) &&
+          typeof x.text === "string" &&
+          x.text.length <= 500,
+      ),
+    "回忆格式错误",
+  );
   return {
+    ...(p.shelf ? { shelf: p.shelf } : {}),
+    ...(ops.length ? { ops } : {}),
+    ...(memories.length ? { memories } : {}),
     petName,
     wishes,
     album,

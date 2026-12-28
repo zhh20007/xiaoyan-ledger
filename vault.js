@@ -1,3 +1,4 @@
+import { checkLinks } from "./business.js";
 import {
   derive,
   validate,
@@ -44,7 +45,7 @@ async function index(file, pass) {
     new TextDecoder().decode(await open(key, file.slice(16))),
   );
   check(
-    meta.version === "XY15" &&
+    ["XY15", "XY16"].includes(meta.version) &&
       Array.isArray(meta.parts) &&
       meta.parts.length <= 1024,
     "索引无效",
@@ -115,7 +116,7 @@ export async function pack(records, profile, pass, base) {
   }
   const name = today() + "-" + crypto.randomUUID().slice(0, 8) + ".xyindex";
   const manifest = new File(
-    [prior.salt, await seal(prior.key, bytes({ version: "XY15", parts }))],
+    [prior.salt, await seal(prior.key, bytes({ version: "XY16", parts }))],
     name,
   );
   check(
@@ -155,6 +156,7 @@ export async function unpack(files, pass) {
   check(!group.length && profile, "备份不完整");
   validate(records);
   profile = checkedProfile({ ...profile, gifts });
+  checkLinks(records, profile.ops || []);
   ensureBackupFits(records, profile, true);
   return { records, profile };
 }
@@ -165,7 +167,9 @@ export const countPhotos = (records) =>
   );
 export function differences(book, profile, data) {
   const diff = compare(book.records, data.records);
-  const fields = Object.keys(profile).filter(
+  const fields = [
+    ...new Set([...Object.keys(profile), ...Object.keys(data.profile || {})]),
+  ].filter(
     (k) => JSON.stringify(profile[k]) !== JSON.stringify(data.profile?.[k]),
   );
   return {

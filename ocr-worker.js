@@ -294,9 +294,12 @@ self.onmessage = async ({ data: { image, rotate, original } }) => {
     await model.release();
     self.postMessage({
       lines: group(found),
-      adjusted: crop
-        ? await img.convertToBlob({ type: "image/jpeg", quality: 0.78 })
-        : null,
+      width: img.width,
+      height: img.height,
+      adjusted:
+        crop || rotation
+          ? await img.convertToBlob({ type: "image/jpeg", quality: 0.78 })
+          : null,
       rotation,
       quality:
         (crop

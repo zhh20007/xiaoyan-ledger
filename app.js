@@ -1,3 +1,5 @@
+import { center, landing } from "./center.js";
+import { checkLinks, changeReason } from "./business.js";
 import { windowList } from "./window.js";
 let paged = false;
 import { trace } from "./assistant.js";
@@ -44,7 +46,72 @@ function editor(...args) {
       remaining,
       modal,
       run,
-      save,
+      async saveEntry(entry, prior) {
+        const pendingBook = book;
+        const conflict = await hasChanged(book.revision);
+        if (conflict) {
+          const current = await load();
+          check(
+            !current.locked && !current.hide,
+            "请解锁或恢复显示后核对，尚未写入",
+          );
+          const other = current.records.find((x) => x.id === entry.id);
+          if (prior) {
+            await hydrate([prior]);
+            check(
+              other && !other.deleted,
+              "另一窗口已移除原账，已保留当前表单",
+            );
+            if (JSON.stringify(other) !== JSON.stringify(prior)) {
+              check(
+                confirm(
+                  "另一窗口修改了同一笔。最新记录是 " +
+                    other.item +
+                    " " +
+                    money(other.fen) +
+                    " " +
+                    other.method +
+                    "，本页为 " +
+                    entry.item +
+                    " " +
+                    money(entry.fen) +
+                    " " +
+                    entry.method +
+                    "。确认用本页全部字段及附件替换最新记录？取消可保留当前表单。",
+                ),
+                "保留当前输入，未覆盖",
+              );
+            } else
+              check(
+                confirm("账本在另一窗口更新。保留其他变动并保存本笔？"),
+                "已保留当前表单",
+              );
+          } else
+            check(
+              !other &&
+                confirm(
+                  "另一窗口已更新，现有 " +
+                    current.records.length +
+                    " 笔。核对是否重复后，确认追加当前输入？",
+                ),
+              "已保留输入",
+            );
+          book = current;
+          profile = checkedProfile(book.profile || {});
+        }
+        try {
+          await save({
+            records: prior
+              ? book.records.map((x) => (x.id === entry.id ? entry : x))
+              : [...book.records, entry],
+          });
+        } catch (e) {
+          book = pendingBook;
+          profile = checkedProfile(book.profile || {});
+          throw e;
+        }
+        return book.revision;
+      },
       savedDate(v) {
         date = v;
         resetFilters();
@@ -75,6 +142,7 @@ import {
   field,
 } from "./ui.js";
 import {
+  personalLedger,
   hasChanged,
   hydrate,
   protect,
@@ -131,7 +199,7 @@ import {
   validate,
   validDate,
 } from "./ledger.js";
-const pages = ["首页", "明细", "报表", "我的"],
+const pages = ["首页", "流水", "工作", "我的"],
   symbols = ["house", "receipt-text", "chart-column", "user-round"];
 let book,
   rows = [],
@@ -243,6 +311,15 @@ function list(rs) {
           "<small>" +
           esc(
             (r.photo ? "附票 · " : "") +
+              (!book.hide
+                ? (r.refundOf
+                    ? "退款 · "
+                    : r.group
+                      ? "组合 · "
+                      : r.obligation
+                        ? "往来 · "
+                        : "") + (r.party ? r.party + " · " : "")
+                : "") +
               (r.time || "").slice(0, 5) +
               " · " +
               (book.hide ? "已隐藏" : r.method) +
@@ -512,9 +589,16 @@ function results() {
         r.split.some((p) => p.method.includes(criteria.method))) &&
       (!criteria.min || Math.abs(r.fen) >= criteria.min) &&
       (criteria.max == null || Math.abs(r.fen) <= criteria.max) &&
-      [r.item, r.method, r.note, (r.fen / 100).toFixed(2)].some((s) =>
-        s.includes(query),
-      ),
+      [
+        r.item,
+        r.party || "",
+        r.fieldName || "",
+        r.fieldValue || "",
+        r.reference || "",
+        r.method,
+        r.note,
+        (r.fen / 100).toFixed(2),
+      ].some((s) => s.includes(query)),
   );
   if (rs.length > 500 && !batch && !paged && !profile.large && !classic)
     return windowList($("#results"), rs, list, btn);
@@ -773,7 +857,7 @@ function mine() {
       ready ? "离线资源已就绪" : "离线资源尚未就绪",
     ) +
     (waiting ? line("update", "download", "安装新版本") : "") +
-    '</section><p class="center">小妍账本 · 15.5</p>'
+    '</section><p class="center">小妍账本 · 16.0</p>'
   );
 }
 function render() {
@@ -828,6 +912,33 @@ function render() {
     showBalance();
     if (!classic) arrange(main, profile);
   }
+  document.body.classList.toggle(
+    "left16",
+    profile.ops?.find((x) => x.kind === "设置")?.name === "左手",
+  );
+  if (!classic && !book.hide) {
+    if (page === 0) {
+      const task = main.querySelector(".task14");
+      if (task) {
+        const line = document.createElement("div");
+        line.className = "taskLine16";
+        task.before(line);
+        line.append(task);
+        line.insertAdjacentHTML("beforeend", btn("hub:main", "工作中心", "hub16"));
+        line.parentElement.insertAdjacentHTML("afterend", landing(profile, rows, money));
+      }
+    }
+    if (page === 2 || page === 3)
+      main.firstElementChild?.insertAdjacentHTML(
+        "afterend",
+        line(
+          "hub:main",
+          "sparkles",
+          "工作中心",
+          "快捷收费 · 往来 · 班次 · 安全检查",
+        ),
+      );
+  }
   if (page === 1) results();
   if (
     page === 0 &&
@@ -842,6 +953,21 @@ function render() {
       ],
       { duration: 220 },
     );
+  if (personalLedger)
+    main.insertAdjacentHTML(
+      "afterbegin",
+      '<p class="mode14">个人账套 · 与主账本分开存储及备份</p>',
+    );
+  if (page === 3 && !book.hide && !profile.workMode)
+    main.insertAdjacentHTML(
+      "beforeend",
+      line(
+        "switch16",
+        "book-heart",
+        personalLedger ? "返回主账本" : "切换到独立个人账套",
+        "各自加密和备份，重新打开默认进入主账本",
+      ),
+    );
   if (book.migrationPending)
     main.insertAdjacentHTML(
       "afterbegin",
@@ -852,7 +978,7 @@ function render() {
   if (classic && page === 3)
     main.insertAdjacentHTML(
       "afterbegin",
-      btn("layout", "返回 15.5 手账界面", "secondary"),
+      btn("layout", "返回 16.0 手账界面", "secondary"),
     );
   if (
     page === 0 &&
@@ -939,6 +1065,31 @@ function detail(r) {
                 "剩余 " + money(left),
               )
             : "") +
+          (r.type === "income" &&
+          r.fen >
+            rows
+              .filter((x) => x.refundOf === r.id)
+              .reduce((n, x) => n + x.fen, 0)
+            ? line(
+                "hub:refund:" + r.id,
+                "rotate-ccw",
+                "按原收入退款",
+                "作为关联支出，月度观察单列退款",
+              )
+            : "") +
+          line(
+            "hub:history:" + r.id,
+            "clock-3",
+            "变更与关联",
+            [
+              r.party,
+              r.reference,
+              r.dueDate,
+              r.fieldName && r.fieldName + " " + r.fieldValue,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ) +
           line("edit:" + r.id, "pencil", "编辑") +
           (r.fen > 0
             ? line("copy:" + r.id, "copy", "复制到今天") +
@@ -951,12 +1102,28 @@ async function save(change, replacing = false, reason = null) {
   await hydrate(change.records || book.records);
   if (change.records && !replacing) {
     const closes = invalidate(profile.closes, book.records, change.records);
-    if (closes !== profile.closes) change.profile = { ...profile, closes };
+    if (closes !== profile.closes)
+      change.profile = { ...(change.profile || profile), closes };
+    if (
+      profile.ops?.find((x) => x.kind === "设置")?.guard &&
+      changeReason(book.records, change.records, profile.closes)
+    ) {
+      change.reason16 = prompt(
+        "这笔变更会影响已结账记录。请写明更正原因",
+      )?.trim();
+      check(change.reason16, "未填写原因，已取消更正");
+    }
   }
   if (replacing) {
     change.verified = null;
     change.baselinePhotos = null;
   }
+  if (change.profile) change.profile = checkedProfile(change.profile);
+  if (change.records || change.profile)
+    checkLinks(
+      change.records || book.records,
+      (change.profile || profile).ops || [],
+    );
   if (change.records || change.profile) {
     change.unbacked = true;
     ensureBackupFits(
@@ -967,6 +1134,7 @@ async function save(change, replacing = false, reason = null) {
   }
   if (change.records || reason === "closing")
     change.log = recordChanges(book, change, reason, replacing);
+  delete change.reason16;
   book = await commit(
     { started: today(), ...book, ...change },
     replacing && (importingFile || reason === "partition"),
@@ -1068,6 +1236,9 @@ function previewBook(data, settings = null, fromFile = false) {
           " 份），会覆盖本机私人空间。"
         : "仅恢复账目和回收站，清空现有日结。") +
       "</p>" +
+      (fromFile && delta.some(([k]) => k === "新增")
+        ? btn("merge16", "仅补入本机没有的流水", "secondary")
+        : "") +
       btn("replace", "确认替换账本", "primary") +
       btn("close", "取消", "secondary"),
   );
@@ -1174,6 +1345,39 @@ async function action(key) {
   let [a, ...rest] = key.split(":"),
     v = rest.join(":"),
     r = v ? idx?.byId?.get(v) : null;
+  if (a === "switch16" && !book.hide && !profile.workMode) {
+    if (
+      confirm(
+        "两个账套独立保存，密码和备份各自管理。首次进入个人账套是空账本，原账仍在主账本。确认切换？",
+      )
+    ) {
+      const u = new URL(location.href);
+      if (personalLedger) u.searchParams.delete("ledger");
+      else u.searchParams.set("ledger", "personal");
+      location.replace(u.href);
+    }
+    return;
+  }
+  if (a === "hub") {
+    check(!book.hide, "请先恢复金额显示");
+    return center(
+      {
+        book,
+        profile,
+        rows,
+        modal,
+        formPage,
+        save,
+        finish,
+        editor,
+        money,
+        health,
+        download,
+        action,
+      },
+      v,
+    );
+  }
   if (a === "row" && r && !book.hide) await hydrate([r]);
   if (
     [
@@ -1559,11 +1763,44 @@ async function action(key) {
     case "export":
     case "import":
       return transfer(a === "export");
+    case "merge16": {
+      check(preview && importingFile && !book.hide);
+      const fresh = preview.filter((x) => !idx.byId.has(x.id) && !x.deleted);
+      const conflicts = compare(book.records, preview).filter(
+        ([, a, b]) => a && b,
+      );
+      check(fresh.length, "没有可补入的有效流水");
+      const existing = new Set(
+        rows.map((x) =>
+          JSON.stringify([x.date, x.type, x.fen, x.method, x.item]),
+        ),
+      );
+      const risky = fresh.filter((x) =>
+        existing.has(JSON.stringify([x.date, x.type, x.fen, x.method, x.item])),
+      );
+      check(
+        !risky.length,
+        "新增编号中存在同日同额同项同渠道记录，请人工核对后再处理",
+      );
+      if (
+        !confirm(
+          "仅补入 " +
+            fresh.length +
+            " 笔。保留本机全部原账，忽略 " +
+            conflicts.length +
+            " 个同编号差异，不同步设置、回收站和私人信息。请先留好双方备份。",
+        )
+      )
+        return;
+      await save({ records: [...book.records, ...fresh] });
+      return finish("已补入新流水，请复核日结");
+    }
     case "replace":
       check(preview, "请重新选择文件");
       check(
         protectedBook() ||
-          (!previewProfile?.album?.length &&
+          (!previewProfile?.memories?.length &&
+            !previewProfile?.album?.length &&
             !previewProfile?.wishes?.length &&
             !previewProfile?.gifts?.length &&
             !previewProfile?.notes?.length &&
@@ -1625,13 +1862,29 @@ async function action(key) {
   close();
   render();
 }
+let timer16,
+  pressed16 = false;
+$("nav").addEventListener("pointerdown", (e) => {
+  pressed16 = false;
+  if (!e.target.closest(".add") || book.hide) return;
+  timer16 = setTimeout(() => {
+    pressed16 = true;
+    run(() => action("hub:shortcuts"));
+  }, 550);
+});
+for (const event of ["pointerup", "pointercancel", "pointerleave"])
+  $("nav").addEventListener(event, () => clearTimeout(timer16));
 gestures(main, (key) => run(() => action(key)));
 document.addEventListener("click", (e) => {
   let b = e.target.closest("button[data-a]");
+  if (pressed16 && b?.classList.contains("add")) {
+    pressed16 = false;
+    return;
+  }
   if (b) run(() => action(b.dataset.a));
 });
 document.addEventListener("input", (e) => {
-  if (e.target.type === "search") {
+  if (e.target.type === "search" && main.contains(e.target) && main.querySelector("#results")) {
     limit = 60;
     selected.clear();
     query = e.target.value.trim();
@@ -2226,11 +2479,11 @@ async function extra(a, v, r) {
         (profile.workMode
           ? ""
           : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
-          "<h3>15.5 · 收工</h3><p>工作台可逐项查漏，打开待核对日期、异常原账与到期模板。</p><h3>15.4 · 换机</h3><p>整套加密分卷可打包成一个迁移文件，恢复前逐卷验证。</p><h3>15.3 · 长久</h3><p>大账本快速定位，回到前台时先检查版本变化。</p><h3>15.2 · 陪你</h3><p>小猫互动、合照放映、愿望和新的拆信条件。</p><h3>15.1 · 看见</h3><p>离线裁边纠偏、支付状态核对、原票对照、月度和年度经营分析、异常追溯与图文长报。</p><h3>15.0 · 懂你</h3><p>中文金额、日结差额线索、首页布局、经营分析、多图凭证、分卷试恢复和我们的小日子。更新后请用新版备份。</p><h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
+          "<h3>16.0 · 省心</h3><p>工作中心新增班次、点钞、组合收付、往来、普通退款、周期收款、草稿和回忆册。请使用新版备份。</p><h3>15.5 · 收工</h3><p>工作台可逐项查漏，打开待核对日期、异常原账与到期模板。</p><h3>15.4 · 换机</h3><p>整套加密分卷可打包成一个迁移文件，恢复前逐卷验证。</p><h3>15.3 · 长久</h3><p>大账本快速定位，回到前台时先检查版本变化。</p><h3>15.2 · 陪你</h3><p>小猫互动、合照放映、愿望和新的拆信条件。</p><h3>15.1 · 看见</h3><p>离线裁边纠偏、支付状态核对、原票对照、月度和年度经营分析、异常追溯与图文长报。</p><h3>15.0 · 懂你</h3><p>中文金额、日结差额线索、首页布局、经营分析、多图凭证、分卷试恢复和我们的小日子。更新后请用新版备份。</p><h3>14.0 · 偏爱</h3><p>彩蛋墙与礼物、工作模式、分区备份、操作历史、批量拍票、可搜索报表和分表存储。</p><h3>13.0 · 小妍的工作手账</h3><p>票据可在本机离线识别，每张生成一笔待核对账目。请确认金额、日期和收支方向后再保存。</p><p>现金结转与日结历史、押金管理、查错补记、票据附件、对账导入、工作报表、迁移助手、四季与年度回忆。</p><h3>历史版本</h3><p>11.1 加密、备份检查与历史快照<br>11.2 一句话、票据、模板和日结<br>11.3 六套主题与夜间配色<br>11.4 图表、Excel 和对账图片<br>11.5 装扮、纪念日与私信</p><p>原网页 11.0 的账目可从升级副本恢复。恢复前请先备份当前内容。</p>" +
           line(
             "layout",
             "rotate-ccw",
-            classic ? "切回 15.5 手账" : "回退到 11.0 经典布局",
+            classic ? "切回 16.0 手账" : "回退到 11.0 经典布局",
             "保留当前数据与加密保护",
           ) +
           (state.previous
