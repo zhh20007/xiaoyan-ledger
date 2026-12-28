@@ -112,10 +112,12 @@ export function world({ p, book, idx, modal, save, render, start }) {
       check(file.size < 7000000, "礼物过大");
       const data = await read(await file.text(), password, true, "gift");
       check(
-        !data.records.length && data.profile.gifts.length === 1,
-        "请选择一份礼物",
+        !data.records.length &&
+          data.profile.gifts.length >= 1 &&
+          data.profile.gifts.length <= 24,
+        "请选择含 1 到 24 封信的礼物文件",
       );
-      return data.profile.gifts[0];
+      return data.profile.gifts;
     },
   });
 }

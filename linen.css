@@ -281,3 +281,153 @@ body[data-theme="5"]:not(.classic) nav .add svg {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.trail16,
+.pairs16 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0;
+}
+.trail16 button,
+.pairs16 button {
+  flex-direction: column;
+  font-size: 0.83rem;
+  min-width: 0;
+  gap: 4px;
+  padding: 8px 2px;
+  background: var(--light);
+  color: var(--text);
+  font-weight: 600;
+  border-radius: 17px;
+}
+.trail16 button:nth-child(2) {
+  background: color-mix(in srgb, var(--sheet) 45%, var(--sun));
+}
+.trail16 button:nth-child(3) {
+  background: color-mix(in srgb, var(--sheet) 78%, #72d5ac);
+}
+.trail16 button:nth-child(4) {
+  background: color-mix(in srgb, var(--sheet) 77%, #bca4ef);
+}
+.trail16 .cat {
+  width: min(52px, 100%);
+}
+.pairs16 button {
+  aspect-ratio: 3/4;
+  font-size: 1.65rem;
+  color: var(--rose);
+  border: 1px dashed var(--edge16);
+}
+.pairs16 button:disabled {
+  background: color-mix(in srgb, var(--sheet) 70%, #80e2af);
+  opacity: 1;
+}
+.pairs16 .cat {
+  width: 100%;
+}
+.sky16 {
+  position: relative;
+  aspect-ratio: 1;
+  max-width: 370px;
+  margin: auto;
+  border-radius: 28px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at bottom, #9d7fb7, transparent 76%),
+    linear-gradient(150deg, #202049, #323b75);
+}
+.sky16 button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 1.6rem;
+  color: #ffedb7;
+  width: 44px;
+  height: 44px;
+}
+.sky16 button[aria-pressed="true"] {
+  text-shadow: 0 0 16px #ffdd78;
+}
+.sky16 svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: #fff0b2;
+  stroke-width: 0.46;
+}
+.sky16 .cat {
+  position: absolute;
+  width: 34%;
+  top: 34%;
+  left: 33%;
+}
+.post16,
+.ticket16,
+.parcel16 article {
+  background: linear-gradient(135deg, var(--light), var(--paper));
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 20px;
+  margin: 12px 0;
+}
+.post16 {
+  text-align: left;
+  overflow: hidden;
+  border-top: 6px dashed var(--hero);
+}
+.stamp16 {
+  float: right;
+  width: 26%;
+  border: 4px dotted var(--hero);
+  background: var(--sheet);
+  transform: rotate(7deg);
+  padding: 3px;
+  margin-left: 8px;
+}
+.stamp16 .cat {
+  width: 100%;
+}
+.world .post16 p {
+  clear: both;
+  font-size: 1.05em;
+  line-height: 2.1;
+  padding-top: 18px;
+}
+.post16 footer {
+  position: static;
+  background: none;
+  justify-content: end;
+  color: var(--rose);
+}
+.ticket16 .cat {
+  display: block;
+  margin: 8px auto;
+  width: 40%;
+}
+.ticket16 small {
+  display: block;
+  border-bottom: 2px dashed var(--hero);
+  padding-bottom: 10px;
+  letter-spacing: 0.12em;
+}
+.parcel16 article {
+  padding: 14px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sky16 .cat,
+  .ticket16 .cat,
+  .pairs16 .cat,
+  .stamp16 {
+    animation: reveal16 0.38s ease-out;
+  }
+  @keyframes reveal16 {
+    from {
+      opacity: 0.1;
+      scale: 0.8;
+    }
+    to {
+      opacity: 1;
+      scale: 1;
+    }
+  }
+}

@@ -1,5 +1,5 @@
 const prefix='xy11-'+self.registration.scope+'-v16-'
-const version=prefix+'5dd4cc185e10dd'
+const version=prefix+'6748574d1ce389'
 const hashes={
   "180.png": "a25fd181faf0c9cc68d25f2fd7cb32ec99fb44991c7a8398b55964d11f58fd0b",
   "192.png": "185689c68483d8535cdc197961c1e4994f32f42d462dbd8e767a1c0df02efb5c",
@@ -19,8 +19,8 @@ const hashes={
   "diary.css": "cf60cf083ce668cedfe461b331b26c08df70977ca8a29a56526127e7b10c438f",
   "document-scan.js": "a395f69ce830182d054edbde8cec635e3e60d9696e1989729ad0f405f13e0c6c",
   "editor.js": "a10afdd64a5f0e46661411a27174a561d7f727dc0e358232b757e7cd9d2f924c",
-  "gift.html": "d4d365c6e0fe8197a4910f8ad01fb80df2e5894dbf49e3089b4ee5d5e750f629",
-  "gift.js": "3b0b125917a5df5d623bc9e5f58931deae95b6bf24bb71d5c17fad913225fb25",
+  "gift.html": "567e16b66ef2db2c8cd866755a70bc081c021a6644ec801090de11860fc7917e",
+  "gift.js": "858d1a151990215a7ae4c45486a806e45a95cdc790865e0fcfd0078039a7c3b6",
   "home.js": "8a979731995e993f5d8d820162235c570784271e70f8812e54ef02c667c3c5ba",
   "icons.js": "22c14e337d4030d7a22559b1ef1bd6efd626a4fa0a46887b5c56e5d9d106c32b",
   "index.html": "c0f4954948e66d7cbad081783d1907eaba1ac7644daf648b62ab3b82db55a9a1",
@@ -38,13 +38,13 @@ const hashes={
   "lib/tesseract.esm.min.js": "761b6da7f748869cf5cb028c18cbfa2c1c228e34503cd0da529ba00decbf942c",
   "lib/worker.min.js": "38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842",
   "lib/zip.js": "129ecdb72c7185d65680b34f6e370fe284fb1b8b6f466657b87b697ba5361af8",
-  "linen.css": "1961888daf5cc432485bfc08fb752862058327c48209733abd729ee65ad5ae88",
+  "linen.css": "d7ffc8285ef0009e3d50f0397b95f2f9df4955ba4bfe2466135fdefd2bbffade",
   "mask.png": "e1e80f2098f08eec4c25e203ea65188858ce51f9321d91cea17036bf94037eb4",
   "momo.webp": "ae875f5dd8dd52b94d11761fe367e28ee2ccc8213bdbcc92dca233334958e826",
   "months.webp": "e5bf4623cb3dd0df4e9eec758a4e08f5d159e810fab2c89829e9075699633347",
   "ocr-worker.js": "5944919a2a9bb6c6976853d1553045f1eb95195cf70889b889f297c5055ebc49",
   "paper.js": "186867aaea8a05bcc26846eb11a306e0aa2233a7ec7734fa584fff61ff6c516d",
-  "personal.js": "3ea5760b64dccca50c25322e73ae7a7ab3852404a52b50134cf74140a9ec52ed",
+  "personal.js": "6ea9ef6d3122292aeea2b51d21cd956fd89c258112eb3c271a67e68316110645",
   "receipt.js": "205ee000750ca5d1750ba056dbb38a7e0a019c3747bc8e1253da4b9433db4482",
   "report.js": "904562e267cbcbe815f64250f867578b2ebb24d5121594095706d1075067c881",
   "rooms.webp": "1bc8991622cad498bd02bfa99e39e88e0c8aa049a4b5a9961de98a2b3d188d44",
@@ -64,7 +64,7 @@ const hashes={
   "window.js": "5cb5a7dba5cc2ffadadb398176d9d5a6ff4fe9a696c4a2605f74d5eae25f0f35",
   "work.js": "ada5d3198c772279c23603ddb1065820a2af9b7e5bb806b441639468c88342c0",
   "workspace.js": "0d959a325892ed84db5b8ee3dd1cd15419264abc15d3eaebbd87a2c61d1c369d",
-  "world.js": "d207e72df56cd8f9fc12febd4d941cc39d680fe182fcc21114dd76c92c8eefdf",
+  "world.js": "a2e3d5420f35f9a450721ac693a47590c37f1b40da4bc9153b7c495295d0b78d",
   "./": "c0f4954948e66d7cbad081783d1907eaba1ac7644daf648b62ab3b82db55a9a1"
 }
 const metadata=new URL('./cache-manifest',self.registration.scope).href
