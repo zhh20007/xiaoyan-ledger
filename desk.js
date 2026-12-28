@@ -11,7 +11,7 @@ import {
   warnings,
   reportData,
 } from "./work.js";
-import { billFile } from "./bills.js";
+import { billFile, recheckBills } from "./bills.js";
 import { pdf, display } from "./paper.js";
 import { cat, celebrate } from "./companion.js";
 import { card } from "./report.js";
@@ -407,6 +407,7 @@ export function desk({
   }
   function billPreview(imported) {
     const { entries, skipped, unmatched } = imported;
+    let progressId = imported.progressId;
     const dates = entries.map((e) => e.date).sort(),
       rest = unmatched.filter(([d]) => d >= dates[0] && d <= dates.at(-1));
     const count = entries.filter((e) => e.matched).length;
@@ -474,7 +475,9 @@ export function desk({
       },
     );
     $("#record16").onclick = async (e) => {
-      e.currentTarget.disabled = true;
+      const button = e.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
       const selected = new Set(
         new FormData($("#sheet")).getAll("pick").map(Number),
       );
@@ -490,16 +493,25 @@ export function desk({
         name: (dates[0] || "") + " 至 " + (dates.at(-1) || ""),
         date: today(),
         fen: 0,
-        id: crypto.randomUUID(),
+        id: progressId || crypto.randomUUID(),
         matches: count,
         missing: entries.length - count,
         ambiguous: entries.filter((x) => x.ambiguous).length,
         skipped: skipped.length,
       };
       try {
+        const nextProfile = {
+          ...profile,
+          ops: [
+            op,
+            ...(profile.ops || []).filter((previous) => previous.id !== op.id),
+          ],
+        };
         await save({
-          profile: { ...profile, ops: [op, ...(profile.ops || [])] },
+          profile: nextProfile,
         });
+        profile = nextProfile;
+        progressId = op.id;
         render();
         toast(
           op.snapshot
@@ -508,6 +520,8 @@ export function desk({
         );
       } catch (err) {
         toast(err.message);
+      } finally {
+        button.disabled = false;
       }
     };
   }
@@ -646,14 +660,13 @@ export function desk({
         check(op?.snapshot);
         if (
           !confirm(
-            "打开的是上次核对快照。后续流水可能已变，请重新检查防止重复入账。",
+            "将按当前流水重新比对，并保留上次选择。请核实每笔交易，避免重复补记。",
           )
         )
           return;
         return billPreview({
-          entries: JSON.parse(op.snapshot),
-          skipped: [],
-          unmatched: [],
+          ...recheckBills(JSON.parse(op.snapshot), rows),
+          progressId: op.id,
         });
       }
       case "deskBills":

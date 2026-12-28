@@ -1,5 +1,7 @@
 import { derive, check } from "./ledger.js";
 import { wallDigest } from "./wall-version.js";
+let sessionKey;
+let persistedKey = false;
 
 // A device grant is independent of both books. Never export it with ledger data.
 function grant(operation) {
@@ -54,7 +56,8 @@ async function decrypt(bytes, key) {
 export function enterWall(el, mount) {
   let active = true,
     unmount,
-    channel;
+    channel,
+    rememberedOnDevice = false;
   const live = () => active && el.isConnected;
   function clear() {
     unmount?.();
@@ -89,9 +92,11 @@ export function enterWall(el, mount) {
           return;
         }
         if (!form.isConnected) return;
+        sessionKey = key;
         let remembered = false;
         try {
           await grant((store) => store.put(key, "key"));
+          persistedKey = true;
           const stored = await grant();
           remembered = stored?.extractable === false;
         } catch {}
@@ -111,11 +116,15 @@ export function enterWall(el, mount) {
       )
     )
       return;
-    await grant((store) => store.delete("key"));
+    sessionKey = undefined;
     channel?.postMessage("forget");
+    if (rememberedOnDevice) await grant((store) => store.delete("key"));
+    else await grant((store) => store.delete("key")).catch(() => {});
+    persistedKey = false;
     prompt("已取消本机授权。");
   }
   async function show({ code, gifts }, remembered) {
+    rememberedOnDevice = remembered || persistedKey;
     const url = URL.createObjectURL(
       new Blob([code], { type: "text/javascript" }),
     );
@@ -124,22 +133,40 @@ export function enterWall(el, mount) {
       if (!live()) return;
       clear();
       unmount = mount(mountWorld, gifts, revoke, remembered);
+      if (!remembered) {
+        const status = el.querySelector('[role="status"]');
+        if (status)
+          status.textContent =
+            "当前浏览器没能保存授权。本次打开内无需重复验证，刷新或重开后需再次输入密码。";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "text";
+        button.textContent = "取消本机授权";
+        button.onclick = () =>
+          revoke().catch(() => prompt("取消未完成，请关闭页面后重开。"));
+        el.append(button);
+      }
     } finally {
       URL.revokeObjectURL(url);
     }
   }
   try {
     channel = new BroadcastChannel("xy-wall-grant");
-    channel.onmessage = () => prompt("本机授权已取消。");
+    channel.onmessage = () => {
+      sessionKey = undefined;
+      prompt("本机授权已取消。");
+    };
   } catch {}
   el.textContent = "小猫正在开门…";
   (async () => {
-    const key = await grant().catch(() => null);
+    const stored = await grant().catch(() => null);
+    if (stored) persistedKey = true;
+    const key = stored || sessionKey;
     if (!key) return prompt();
     const bytes = await loadWall();
     const data = await decrypt(bytes, key).catch(() => null);
     if (!data) return prompt("请重新验证这台设备。");
-    await show(data, true);
+    await show(data, !!stored);
   })().catch(() => prompt("彩蛋墙暂时打不开，请联网更新后重试。"));
   return () => {
     active = false;

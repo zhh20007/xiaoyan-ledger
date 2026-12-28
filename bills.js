@@ -80,6 +80,43 @@ export async function billFile(file, method, rows) {
   }
   return matchBills(csv(text), method, rows);
 }
+export function recheckBills(entries, rows) {
+  const groups = new Map();
+  for (const [index, entry] of entries.entries()) {
+    if (!groups.has(entry.method)) groups.set(entry.method, []);
+    groups.get(entry.method).push({ entry, index });
+  }
+  const refreshed = [];
+  const unmatched = [];
+  for (const [method, group] of groups) {
+    const table = [["交易时间", "收/支", "金额", "商品", "交易单号"]];
+    for (const { entry } of group)
+      table.push([
+        entry.date + (entry.time ? " " + entry.time : ""),
+        entry.type === "income" ? "收入" : "支出",
+        entry.amount,
+        entry.item,
+        entry.reference || "",
+      ]);
+    const result = matchBills(
+      table,
+      method,
+      rows.filter((row) => !row.deleted),
+    );
+    check(
+      result.entries.length === group.length,
+      "旧进度格式不完整，请重新导入原账单",
+    );
+    result.entries.forEach((entry, index) => {
+      refreshed[group[index].index] = {
+        ...entry,
+        picked: !!group[index].entry.picked,
+      };
+    });
+    unmatched.push(...result.unmatched);
+  }
+  return { entries: refreshed, skipped: [], unmatched };
+}
 export function matchBills(table, method, rows) {
   const start = table.findIndex(
     (row) =>

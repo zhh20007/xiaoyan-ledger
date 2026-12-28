@@ -22,10 +22,15 @@ export const roles = ["涵哥", "小妍"];
 export function ensure(ok, msg = "信件格式不对，请核对文件") {
   if (!ok) throw Error(msg);
 }
+export function newPassword(password) {
+  const length = Array.from(password).length;
+  ensure(length >= 4 && length <= 8, "新密码请输入 4 至 8 位");
+  return password;
+}
 export async function derive(password, salt = random(16)) {
   ensure(
-    password.trim().length >= 8 && password.length <= 128,
-    "请使用 8 到 128 位口令",
+    Array.from(password).length >= 4 && password.length <= 128,
+    "请输入完整口令",
   );
   const raw = await crypto.subtle.importKey(
     "raw",
@@ -139,6 +144,7 @@ export function letter(input) {
   };
 }
 export async function pack(item, password) {
+  newPassword(password);
   const blob = await seal(letter(item), await derive(password), "xy-love-v1");
   return new File(
     [blob],

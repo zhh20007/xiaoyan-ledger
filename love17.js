@@ -5,6 +5,7 @@ import {
   kinds,
   letter,
   merge,
+  newPassword,
   open,
   pack,
   roles,
@@ -46,8 +47,8 @@ const options = (list, value) =>
   list
     .map((x) => `<option ${x === value ? "selected" : ""}>${esc(x)}</option>`)
     .join("");
-const password = (label, name = "secret") =>
-  `<label>${label}<input type="password" name="${name}" autocomplete="off" required minlength="8" maxlength="128" placeholder="至少 8 位，推荐随机长口令"></label>`;
+const password = (label, name = "secret", creating = false) =>
+  `<label>${label}<input type="password" name="${name}" autocomplete="off" required maxlength="128" placeholder="${creating ? "新密码 4 至 8 位" : "输入原来的完整口令"}"></label>`;
 const date = (t) => {
   const d = new Date(t);
   return new Date(t - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -157,7 +158,7 @@ async function start() {
   });
   revision = record?.revision || 0;
   if (admin || record?.value instanceof ArrayBuffer) {
-    app.innerHTML = `<section>${sprite(7)}<h1>${admin ? "涵哥的写信桌" : "小妍的信箱"}</h1><p>本机密码仅用于这台设备，忘记后无法找回。</p><form id="unlock">${password(admin ? (record ? "管理密码" : "设置管理密码") : "信箱密码")}${record ? "" : password("再输入一次", "again")}<button class="primary">${record ? "解锁" : "创建写信桌"}</button></form></section>`;
+    app.innerHTML = `<section>${sprite(7)}<h1>${admin ? "涵哥的写信桌" : "小妍的信箱"}</h1><p>本机密码仅用于这台设备，忘记后无法找回。</p><form id="unlock">${password(admin ? (record ? "管理密码" : "设置管理密码") : "信箱密码", "secret", !record)}${record ? "" : password("再输入一次", "again", true)}<button class="primary">${record ? "解锁" : "创建写信桌"}</button></form></section>`;
     return;
   }
   box = record?.value || empty();
@@ -277,7 +278,7 @@ function exchange(x) {
   item = x;
   modal(
     x ? "分享给" + other : "收下" + other + "的信",
-    `<form id="exchange">${x ? "" : '<label>信件文件<input name="file" type="file" accept=".xylove,application/octet-stream" required></label>'}${password("两人约好的收信口令")}<small>请单独告诉对方口令，别用管理密码或账本密码。仅打开信任的人发来的文件。</small><button class="primary">${x ? "生成加密信件" : "打开并收下"}</button></form>`,
+    `<form id="exchange">${x ? "" : '<label>信件文件<input name="file" type="file" accept=".xylove,application/octet-stream" required></label>'}${password("两人约好的收信口令", "secret", !!x)}<small>新口令 4 至 8 位。请单独告诉对方，别用管理密码或账本密码。打开旧文件时输入原来的完整口令。</small><button class="primary">${x ? "生成加密信件" : "打开并收下"}</button></form>`,
   );
 }
 async function action(a) {
@@ -294,12 +295,12 @@ async function action(a) {
     case "protect":
       return modal(
         "开启本机加密",
-        `<p>已有信件与猫窝会一起加密。忘记密码无法找回，请先单独备份。</p><form id="protect">${password("设置信箱密码")}${password("再输入一次", "again")}<button class="primary">确认加密</button></form>`,
+        `<p>已有信件与猫窝会一起加密。忘记密码无法找回，请先单独备份。</p><form id="protect">${password("设置信箱密码", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">确认加密</button></form>`,
       );
     case "settings":
       return modal(
         admin ? "更换管理密码" : "修改信箱密码",
-        `<form id="change">${password("原密码", "old")}${password("新密码")}${password("再输入一次", "again")}<button class="primary">保存新密码</button></form>`,
+        `<form id="change">${password("原密码", "old")}${password("新密码", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">保存新密码</button></form>`,
       );
     case "write":
       return compose(["照片回忆", "共同愿望"].includes(tab) ? tab : "一封信");
@@ -331,7 +332,7 @@ async function action(a) {
       return modal(
         "小屋备份",
         `<p>只包括${me}这边的信件和猫窝，含定时信。备份请自己保管，切勿当作信件发送。换设备时可以在同一角色下恢复。</p>
-      <form id="backup">${password("设置独立备份口令")}${password("再输入一次", "again")}<button class="primary">加密备份</button></form>
+      <form id="backup">${password("设置独立备份口令", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">加密备份</button></form>
       <hr><form id="restore"><label>已有备份<input name="archive" type="file" accept=".xyhouse,application/octet-stream" required></label>${password("原备份口令")}<button>检查备份</button></form>`,
       );
     case "confirmRestore":
@@ -392,6 +393,7 @@ async function submit(form) {
   if (form.id === "protect") {
     ensure(!admin && !key && box, "信箱已加密");
     ensure(secret === get("again"), "两次输入不一致");
+    newPassword(secret);
     await save(box, await derive(secret));
     dialog.close();
     notify("已为本机信箱加密");
@@ -415,12 +417,14 @@ async function submit(form) {
       }
     }
     ensure(secret === get("again"), "两次输入不一致");
+    newPassword(secret);
     await save(box || empty(), await derive(secret));
     dialog.close();
     return;
   }
   if (form.id === "backup") {
     ensure(secret === get("again"), "两次输入不一致");
+    newPassword(secret);
     const backup = await seal(
       validateBox(box),
       await derive(secret),
