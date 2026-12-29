@@ -1,4 +1,9 @@
 import { missingDays, operating } from "./smart17.js";
+import {
+  handoverSummary,
+  checkedHandover,
+  handoverLines,
+} from "./handover18.js";
 import { keepsake } from "./keepsake.js";
 import { archive, askLedger, desktop } from "./archive16.js";
 import { today, btn, esc, field, line, amount, shift, $ } from "./ui.js";
@@ -756,6 +761,7 @@ export async function center(
                 expected,
                 note: v.note,
                 count: rs.length,
+                handoff: JSON.stringify(handoverSummary(rows, ops, v.end)),
                 detail:
                   $("#countDetail16")?.dataset.total === String(n)
                     ? $("#countDetail16").textContent
@@ -788,6 +794,9 @@ export async function center(
             " " +
             money(n),
         ),
+        ...(o.handoff
+          ? handoverLines(checkedHandover(o.handoff), money)
+          : ["此旧交班单未保存当时待办摘要"]),
       ];
       if (id && value.endsWith(":out"))
         return download(
@@ -800,6 +809,9 @@ export async function center(
           "<p>" +
           esc(o.note) +
           "</p>" +
+          "<p>交班时待办保留当时数值，后续收付款不会改写。当前未结项目请到往来款和押金管理核对。</p>" +
+          tap("pending", "查看当前往来款") +
+          line("deskDeposit", "wallet", "查看当前未退押金") +
           tap("summary:" + id + ":out", "导出简表，不含备注") +
           items(rs),
       );

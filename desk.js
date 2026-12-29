@@ -11,7 +11,7 @@ import {
   warnings,
   reportData,
 } from "./work.js";
-import { billFile, recheckBills } from "./bills.js";
+import { billFile, recheckBills, billSnapshot } from "./bills.js";
 import { pdf, display } from "./paper.js";
 import { cat, celebrate } from "./companion.js";
 import { card } from "./report.js";
@@ -405,9 +405,18 @@ export function desk({
       },
     );
   }
-  function billPreview(imported) {
+  function billPreview(imported, page = 0) {
     const { entries, skipped, unmatched } = imported;
-    let progressId = imported.progressId;
+    const skippedCount = imported.skippedCount ?? skipped.length;
+    const progress = (imported.progressState ||= {
+      id: imported.progressId || crypto.randomUUID(),
+      saving: false,
+    });
+    const start = page * 50;
+    const capture = () => {
+      for (const input of document.querySelectorAll('#sheet [name="pick"]'))
+        entries[+input.value].picked = input.checked;
+    };
     const dates = entries.map((e) => e.date).sort(),
       rest = unmatched.filter(([d]) => d >= dates[0] && d <= dates.at(-1));
     const count = entries.filter((e) => e.matched).length;
@@ -425,9 +434,22 @@ export function desk({
         " 笔 · 可能漏记 " +
         (entries.length - count) +
         " 笔 · 跳过 " +
-        skipped.length +
+        skippedCount +
         " 行。按日期、渠道、方向和金额逐一匹配，仅供参考。请选择需补记的交易，最多 50 笔。</p>" +
-        '<button type="button" class="secondary" id="record16">保存进度（最多 50 笔，超出存摘要）</button>' +
+        '<button type="button" class="secondary" id="record16">保存进度（最多 500 笔，较大账单存摘要）</button>' +
+        '<p role="status">显示第 ' +
+        (entries.length ? start + 1 : 0) +
+        " 至 " +
+        Math.min(start + 50, entries.length) +
+        " 笔，共 " +
+        entries.length +
+        " 笔。翻页会保留勾选。</p>" +
+        (page
+          ? '<button type="button" class="secondary" id="billPrev18">上一页</button>'
+          : "") +
+        (start + 50 < entries.length
+          ? '<button type="button" class="secondary" id="billNext18">下一页</button>'
+          : "") +
         "<details><summary>账本单边记录与跳过原因</summary><p>仅列明细起止日期内未配对的本机记录。</p>" +
         rest
           .map(
@@ -436,12 +458,16 @@ export function desk({
           )
           .join("") +
         skipped.map((s) => "<p>" + esc(s) + "</p>").join("") +
+        (skippedCount > skipped.length
+          ? "<p>原进度跳过 " + skippedCount + " 行，详细原因请核对原账单。</p>"
+          : "") +
         "</details>" +
         entries
+          .slice(start, start + 50)
           .map(
             (e, i) =>
               '<label class="pick"><input type="checkbox" name="pick" value="' +
-              i +
+              (start + i) +
               (e.picked ? '" checked><span>' : '"><span>') +
               esc(e.line) +
               " · " +
@@ -462,9 +488,13 @@ export function desk({
           .join(""),
       "核对选中记录",
       (_, f) => {
-        const ids = new FormData(f).getAll("pick");
-        check(ids.length && ids.length <= 50, "请选择 1 到 50 笔");
-        const chosen = ids.map((i) => entries[i]);
+        check(!progress.saving, "正在保存进度，请稍候");
+        capture();
+        const chosen = entries.filter((entry) => entry.picked);
+        check(
+          chosen.length && chosen.length <= 50,
+          "请选择 1 到 50 笔；可分批核对",
+        );
         if (
           chosen.some((e) => e.matched || e.ambiguous) &&
           !confirm("包含可能已记的交易，继续核对吗？")
@@ -474,30 +504,36 @@ export function desk({
         review(chosen);
       },
     );
-    $("#record16").onclick = async (e) => {
+    if ($("#billPrev18"))
+      $("#billPrev18").onclick = () => {
+        capture();
+        billPreview(imported, page - 1);
+      };
+    if ($("#billNext18"))
+      $("#billNext18").onclick = () => {
+        capture();
+        billPreview(imported, page + 1);
+      };
+    progress.button = $("#record16");
+    progress.button.disabled = progress.saving;
+    progress.button.onclick = async (e) => {
       const button = e.currentTarget;
-      if (button.disabled) return;
+      if (progress.saving) return;
+      progress.saving = true;
       button.disabled = true;
-      const selected = new Set(
-        new FormData($("#sheet")).getAll("pick").map(Number),
-      );
-      const snapshot =
-        entries.length <= 50
-          ? JSON.stringify(
-              entries.map((x, i) => ({ ...x, picked: selected.has(i) })),
-            )
-          : "";
+      capture();
+      const snapshot = billSnapshot(entries);
       const op = {
         ...(snapshot && snapshot.length <= 120000 ? { snapshot } : {}),
         kind: "对账",
         name: (dates[0] || "") + " 至 " + (dates.at(-1) || ""),
         date: today(),
         fen: 0,
-        id: progressId || crypto.randomUUID(),
+        id: progress.id,
         matches: count,
         missing: entries.length - count,
         ambiguous: entries.filter((x) => x.ambiguous).length,
-        skipped: skipped.length,
+        skipped: skippedCount,
       };
       try {
         const nextProfile = {
@@ -511,17 +547,17 @@ export function desk({
           profile: nextProfile,
         });
         profile = nextProfile;
-        progressId = op.id;
         render();
         toast(
           op.snapshot
             ? "已保存本次选择，可从安全检查继续"
-            : "本次仅保存摘要，最多续核 50 笔",
+            : "本次仅保存摘要，请缩短账单日期范围后继续核对",
         );
       } catch (err) {
         toast(err.message);
       } finally {
-        button.disabled = false;
+        progress.saving = false;
+        progress.button.disabled = false;
       }
     };
   }
@@ -667,6 +703,7 @@ export function desk({
         return billPreview({
           ...recheckBills(JSON.parse(op.snapshot), rows),
           progressId: op.id,
+          skippedCount: op.skipped,
         });
       }
       case "deskBills":

@@ -1,4 +1,5 @@
 import { check, cents, validDate } from "./ledger.js";
+import { billProgressLimit } from "./version.js";
 function csv(text) {
   const rows = [];
   let quoted = false,
@@ -116,6 +117,23 @@ export function recheckBills(entries, rows) {
     unmatched.push(...result.unmatched);
   }
   return { entries: refreshed, skipped: [], unmatched };
+}
+export function billSnapshot(entries) {
+  if (entries.length > billProgressLimit) return "";
+  const snapshot = JSON.stringify(
+    entries.map((entry) => ({
+      date: entry.date,
+      type: entry.type,
+      method: entry.method,
+      amount: entry.amount,
+      item: entry.item,
+      time: entry.time || "",
+      reference: entry.reference || "",
+      picked: !!entry.picked,
+      candidates: [],
+    })),
+  );
+  return snapshot.length <= 120000 ? snapshot : "";
 }
 export function matchBills(table, method, rows) {
   const start = table.findIndex(

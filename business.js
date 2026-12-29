@@ -1,5 +1,7 @@
 // Currency is always stored in integer cents. Pending obligations have no cash effect.
 import { check, validDate, cents, validate } from "./ledger.js";
+import { checkedHandover } from "./handover18.js";
+import { billProgressLimit } from "./version.js";
 export function verifyOps(ops) {
   if (ops === undefined) return [];
   check(Array.isArray(ops) && ops.length <= 20000, "业务档案数量异常");
@@ -44,12 +46,16 @@ export function verifyOps(ops) {
           (k) => Number.isSafeInteger(o[k]) && o[k] >= 0,
         ),
       );
+    if (o.handoff !== undefined) {
+      check(o.kind === "交班" && typeof o.handoff === "string");
+      checkedHandover(o.handoff);
+    }
     if (o.snapshot !== undefined) {
       check(o.kind === "对账" && typeof o.snapshot === "string");
       const data = JSON.parse(o.snapshot);
       check(
         Array.isArray(data) &&
-          data.length <= 50 &&
+          data.length <= billProgressLimit &&
           data.every(
             (x) =>
               x &&

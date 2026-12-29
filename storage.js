@@ -1,7 +1,13 @@
 export const personalLedger =
   typeof location !== "undefined" &&
   new URLSearchParams(location.search).get("ledger") === "personal";
-import { derive, validate, check, checkNewPassword, validPhoto } from "./ledger.js";
+import {
+  derive,
+  validate,
+  check,
+  checkNewPassword,
+  validPhoto,
+} from "./ledger.js";
 let db, secret, salt;
 const utf = new TextEncoder();
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -110,7 +116,17 @@ async function encodeBook(value, key = secret, s = salt) {
   refs[1] = ordered.slice(n, n + photos.length);
   refs[3] = ordered.slice(n + photos.length + 1);
   const root = await seal({ ...head, photos, refs }, key, s);
-  const raw = { ...root, layout: 14, links: refs };
+  const raw = {
+    ...root,
+    layout: 14,
+    links: refs,
+    billLimit: profile?.ops?.some(
+      (operation) =>
+        operation.snapshot && JSON.parse(operation.snapshot).length > 50,
+    )
+      ? 500
+      : 50,
+  };
   return { raw, parts, remember };
 }
 function persist(tx, batch) {
@@ -172,7 +188,7 @@ async function unpack(
   lazy = false,
 ) {
   if (raw?.layout !== 14) return legacy(raw, key);
-  const { links, layout, ...payload } = raw;
+  const { links, layout, billLimit, ...payload } = raw;
   const head = await unseal(payload, key);
   if (head.locked) return head;
   const { photos, refs, ...value } = head;
@@ -273,6 +289,51 @@ function get(key) {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+export async function requiredBillLimit() {
+  if (!indexedDB.databases) return 500;
+  const names = new Set(
+    (await indexedDB.databases()).map((database) => database.name),
+  );
+  if (!names.has(personalLedger ? "xiaoyan-ledger-personal" : "xiaoyan-ledger"))
+    return 500;
+  const limits = await Promise.all(
+    ["xiaoyan-ledger", "xiaoyan-ledger-personal"]
+      .filter((name) => names.has(name))
+      .map(
+        (name) =>
+          new Promise((resolve, reject) => {
+            const request = indexedDB.open(name);
+            request.onupgradeneeded = () => {
+              request.transaction.abort();
+              resolve(50);
+            };
+            request.onerror = () =>
+              reject(Error("暂时无法核对另一账套的程序兼容性，请保留当前版本"));
+            request.onsuccess = () => {
+              const database = request.result;
+              if (!database.objectStoreNames.contains("book")) {
+                database.close();
+                return resolve(50);
+              }
+              const transaction = database.transaction("book");
+              const current = transaction.objectStore("book").get("current");
+              current.onsuccess = () => {
+                const limit = current.result?.billLimit ?? 50;
+                database.close();
+                if (![50, 500].includes(limit))
+                  return reject(Error("账套兼容性信息无效，请保留当前版本"));
+                resolve(limit);
+              };
+              current.onerror = () => {
+                database.close();
+                reject(Error("另一账套暂时无法读取，请保留当前版本"));
+              };
+            };
+          }),
+      ),
+  );
+  return Math.max(50, ...limits);
 }
 export async function openLedger(lazy = false) {
   db = await new Promise((resolve, reject) => {

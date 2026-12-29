@@ -1,28 +1,29 @@
 const prefix='xy11-'+self.registration.scope+'-v16-'
-const version=prefix+'0b3991abf941b2'
+const version=prefix+'1e7e6c81a01ef2'
 const hashes={
   "180.png": "a25fd181faf0c9cc68d25f2fd7cb32ec99fb44991c7a8398b55964d11f58fd0b",
   "192.png": "185689c68483d8535cdc197961c1e4994f32f42d462dbd8e767a1c0df02efb5c",
   "512.png": "872b9868828598b513dfc62a343317be01be2befae38ad5c4b9d3732aba6a9ab",
   "analysis-worker.js": "bd0eac75df8f3af822fb2fd4e706ef7cc8b2c1193ad435c74539fa817fcf40de",
-  "app.js": "df260e2675a1ec3aa4131ec271c1713b34d78f5f3f7e42d2a881591049d3d735",
+  "app.js": "88ef2d64deb96f1a979ad5165164ffef7b62bae24bd8da18148e684833d5fb87",
   "app.webmanifest": "ce0ae74d67f640cd5b6feaba8203bfbec0010be6e3d512ed7848a55c382b4dfe",
   "archive16.js": "9bb8b100fdf9fd9362361a7e385c60d626b6baf36a37dcab17a06bbdcfb4faa6",
   "assistant.js": "ecc0c9d6f8564b08a32567d4e58670ca162e4c98b2781717816d4361cbd6dd30",
-  "bills.js": "e8fb3d5d92f8ccb74b6df00833eed8ca9f5154e6eb23e94d91dc8daae0ea2a4f",
+  "bills.js": "5ad9203d55886fafd8ad712ca8b2cd881bb29bcb409f69839a6203f58d1c0c88",
   "bloom.css": "21bb13af47ca94c1b2cf04859fce998ae1edc7ec41af719772697207a0826f7e",
-  "business.js": "d12c9d749c82b2ef76851ed6e11e82cceea273d4d3d874e4317321648b7d134c",
+  "business.js": "fd4b894714b0b0360f62014ef5973d2b967703fe98a83facdd58cb33f2fc5eda",
   "cats.webp": "a88cfee201f58b48e46dbb81ecc7b95e6ad334285fad509a66a7201c579619f6",
-  "center.js": "dfa1eedf9de557f1905e378d7f652c80b7db48e9d3802c133c4e9752f301ec66",
+  "center.js": "b2e2a4a364d39ed85899191a003f7c0e5098197557d54b063101dfec146bb9b5",
   "comfort18.css": "f291221f232581ebb86db817b161061012323a9c66012ca1bd2404c5ba4dce5b",
   "comfort18.js": "8bb7a14760f735208187ed93727d7d79208d7606d6fcf22f8a4ee41d651c4b52",
   "companion.js": "8d63efb82127778b6c8ef2c4b48838c5e0b4544448cf32bbafec23521fd6c363",
-  "desk.js": "79425e03a53abd03a148332514618f1d64ac3b96196302f89e44048769f9831e",
+  "desk.js": "6ae6708429d543f404a4696ea08ab36db5ae6ad272ae6ffcbbfd603db17df4ac",
   "diary.css": "cf60cf083ce668cedfe461b331b26c08df70977ca8a29a56526127e7b10c438f",
   "document-scan.js": "a395f69ce830182d054edbde8cec635e3e60d9696e1989729ad0f405f13e0c6c",
   "editor.js": "847322cf9c7bb694bf89988270df96846af9389829ea8d85c7e4600dc5c419fd",
   "gift.html": "567e16b66ef2db2c8cd866755a70bc081c021a6644ec801090de11860fc7917e",
   "gift.js": "858d1a151990215a7ae4c45486a806e45a95cdc790865e0fcfd0078039a7c3b6",
+  "handover18.js": "3729cdf203fdd35e733b0115e452cc1e87fb212cccf96eaa23d9020f87911775",
   "home.js": "8a979731995e993f5d8d820162235c570784271e70f8812e54ef02c667c3c5ba",
   "icons.js": "22c14e337d4030d7a22559b1ef1bd6efd626a4fa0a46887b5c56e5d9d106c32b",
   "index.html": "2c91480924269b8c9b1a5d5057f66b5d8e4a4ea78d5e1d732187b8380bd31605",
@@ -64,7 +65,7 @@ const hashes={
   "smart17.css": "9616784bedfb54673e05bf84ddce835d53161c1fcb2f882d03666550d43a927e",
   "smart17.js": "a9b94686fdaa25fdb5c921b477af8d524458306b10401074df0d43c9696931fe",
   "spring.css": "2f61d52a4b5f7bf5dfae142be4667934f94d56ac935e07c326d27db05fae9218",
-  "storage.js": "9dd9a1c5cd723ba653e5243ce7156aa08383c8d9705d9e8f616ead31cbccd558",
+  "storage.js": "8883a06afc3f6146191c374e1bc7adb132c6dee975276d32e93dd9b5a035ba0a",
   "studio.js": "f43d7dc3cf2e591354672f213910e0ea23873bed7405bb1555ccef51fbe40eea",
   "style.css": "0715827182e1b9fca05ab764997ce84ba74eca3ada694f42d6d8bac374514b13",
   "ticket.js": "d07a865b8fdc841b43bf76bbb826b82a2afcdbd84a6eaa0df35311ee37e62685",
@@ -72,7 +73,7 @@ const hashes={
   "touch.js": "66d53646b8d9ff3b623fd5a703bf115659808f3182aa92e65408d1451fac9c11",
   "ui.js": "288aab25e8febb21dd51c65769f6dd712723dcd5f15cd96d1eb00d809e9c55e3",
   "vault.js": "286bcab833213e463f8dbca38db2084efcf422b35bdd84d123c01813eab178c8",
-  "version.js": "f5c6491cda5578499355d9aeb13baefc1c0620817f1630111b517ce7265f64cd",
+  "version.js": "f081c0aee45104c848965420899b54dff310942294ca587c93ab7471e872ade4",
   "wall-lock.js": "9415b20b5b0828f4cc4d633f53b09d53622b104cdd7e049334a67e630db669c0",
   "wall-version.js": "ee35124c409cb69d3193890352a4f46b0eefa598edab0cd6c24342f06b344983",
   "wall.bin": "44d17c1a28a955c09ae2962e5a3e0ab3938d7e0987bb1fa4d6d83a760850735d",
@@ -126,8 +127,10 @@ self.onmessage=e=>{
  if(e.data==='activate')e.waitUntil(self.skipWaiting())
  if(e.data==='switchBuild'||e.data==='versions')e.waitUntil((async()=>{
  const cache=await caches.open(version),active=await current(cache),old=await previous()
+ const oldVersion=old&&await (await (await caches.open(old)).match(new URL('./version.js',self.registration.scope).href))?.text()
+ const previousBillLimit=Number(oldVersion?.match(/billProgressLimit\s*=\s*(\d+)/)?.[1]||50)
  if(e.data==='switchBuild'&&old)await cache.put(selected,new Response(active===version?old:version))
- e.ports[0]?.postMessage({previous:!!old,latest:active===version})
+ e.ports[0]?.postMessage({previous:!!old,latest:active===version,previousBillLimit})
  })())
 }
 self.onfetch=e=>{

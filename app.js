@@ -1,4 +1,5 @@
 import { version } from "./version.js";
+import { requiredBillLimit } from "./storage.js";
 import {
   comfortPage,
   applyComfort,
@@ -2595,6 +2596,22 @@ async function extra(a, v, r) {
     case "build": {
       check(!book.hide, "请先恢复金额显示");
       validate(book.records);
+      const candidate = await builds("versions");
+      if (candidate.latest !== false) {
+        const limit = candidate.previousBillLimit || 50;
+        check(
+          (await requiredBillLimit()) <= limit,
+          "这个旧版无法读取当前或另一账套的对账进度，请保留当前版本。恢复账目可使用历史快照或备份预览。",
+        );
+        check(
+          !profile.ops?.some(
+            (operation) =>
+              operation.snapshot &&
+              JSON.parse(operation.snapshot).length > limit,
+          ),
+          "这个旧版无法读取当前对账进度，请保留当前版本。恢复账目可使用历史快照或备份预览。",
+        );
+      }
       if (
         !confirm("切换兼容版本前请做好备份，且只保留一个账本窗口。确认继续？")
       )
@@ -2610,7 +2627,7 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 放心核对</h3><p>信箱新密码统一为 4 至 8 位，旧长密码仍可使用。继续对账会按当前流水重新匹配，保存进度失败后可以重试。</p>" +
+          " · 放心交班</h3><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
           (profile.workMode
             ? ""
             : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
