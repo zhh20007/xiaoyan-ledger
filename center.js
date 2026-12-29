@@ -1,4 +1,5 @@
 import { missingDays, operating } from "./smart17.js";
+import { proofText } from "./safety18.js";
 import { fieldChoices } from "./session.js";
 import {
   handoverSummary,
@@ -1282,6 +1283,69 @@ export async function center(
       $("#sheet [name=sort]").value = o.sort || "名称";
       $("#sheet [name=columns]").value = o.columns || "全部";
       return;
+    case "proof": {
+      const dirty = book.proof18 ? new Set(book.dirty18) : null;
+      const list = dirty
+        ? book.records.filter((r) => dirty.has(r.id))
+        : book.records;
+      const removed = dirty ? dirty.size - list.length : 0;
+      const trashed = list.filter((r) => r.deleted).length;
+      const withPhotos = list.filter((r) => r.photo).length;
+      const step = 40;
+      const pages = Math.max(1, Math.ceil(list.length / step));
+      const page = Math.max(0, Math.min(pages - 1, parseInt(id, 10) || 0));
+      const start = page * step;
+      return show(
+        "待验证的变动",
+        '<section class="intro16"><h3>' +
+          (dirty ? "上次文件验证后" : "尚未建立验证记录") +
+          "</h3><p>" +
+          proofText(book) +
+          "</p><p>在账 " +
+          (list.length - trashed) +
+          " 笔 · 回收站 " +
+          trashed +
+          " 笔 · 其中有票据 " +
+          withPhotos +
+          " 笔</p>" +
+          (removed
+            ? "<p>另有 " + removed + " 笔已移除，无法再打开原账。</p>"
+            : "") +
+          "</section><p>同一笔多次改动只列一次，改回原值也会列出。仅记录保存日期不会清空清单。草稿和本机历史不随文件迁移。</p>" +
+          line("verify", "upload", "重新选择单文件验证") +
+          line("unpack", "shield-check", "试恢复换机包或分卷") +
+          line("move155", "download", "生成新的加密换机包") +
+          (list.length
+            ? "<h3>流水 · 第 " + (page + 1) + " / " + pages + " 页</h3>"
+            : "") +
+          list
+            .slice(start, start + step)
+            .map((r) =>
+              line(
+                "row:" + r.id,
+                "receipt-text",
+                esc(r.item),
+                (r.deleted ? "回收站 · " : "") +
+                  r.date +
+                  " · " +
+                  kinds[r.type] +
+                  " " +
+                  money(r.fen) +
+                  (r.photo ? " · 有票据" : ""),
+              ),
+            )
+            .join("") +
+          (pages > 1
+            ? grid(
+                (page ? tap("proof:" + (page - 1), "上一页") : "") +
+                  (page + 1 < pages
+                    ? tap("proof:" + (page + 1), "下一页")
+                    : ""),
+              )
+            : "") +
+          line("vault15", "shield-check", "返回数据保险箱"),
+      );
+    }
     case "safe": {
       await hydrate(book.records);
       validate(book.records);
@@ -1294,11 +1358,12 @@ export async function center(
           esc(health()) +
           "</p><p>本机加密 " +
           (protectedBook() ? "开启" : "未开启") +
-          " · 最近文件比对 " +
-          esc(book.verified || "未验证") +
+          "</p><p>" +
+          proofText(book) +
           "</p><p>站点已用 " +
           (space?.usage ? Math.ceil(space.usage / 1048576) + " MB" : "未知") +
           "</p>" +
+          row("proof", "查看待验证的变动") +
           line("vault15", "shield-check", "备份与试恢复") +
           line("snapshots", "clock-3", "快照与恢复") +
           line("journal", "clock-3", "操作历史") +
@@ -1412,6 +1477,7 @@ export async function center(
             balanced(p.closes[d]) ? "已对平" : "待核对",
           ) +
           row("safe", "检查备份", health()) +
+          row("proof", "查看待验证的变动", proofText(book)) +
           (balanced(p.closes[d]) && !current
             ? '<p class="intro16">日结已对平，辛苦啦。记得给自己留点时间。</p>'
             : "") +
