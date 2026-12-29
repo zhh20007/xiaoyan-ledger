@@ -10,7 +10,14 @@ import { archive, askLedger, desktop } from "./archive16.js";
 import { today, btn, esc, field, line, amount, shift, $ } from "./ui.js";
 import { totals, check, cents, kinds, validate } from "./ledger.js";
 import { reconcile, excel } from "./tools.js";
-import { readDraft, writeDraft, protectedBook, hydrate } from "./storage.js";
+import {
+  readDraft,
+  writeDraft,
+  draftSnapshot,
+  protectedBook,
+  hydrate,
+} from "./storage.js";
+const draftPreviews = new WeakMap();
 import { available, combination, period, within } from "./business.js";
 import { balanced, deposits, warnings } from "./work.js";
 const tap = (key, label) => btn("hub:" + key, esc(label), "tile16");
@@ -343,9 +350,10 @@ export async function center(
           (!p.workMode ? tap("memory", "我的回忆册") : ""),
       );
     case "draft": {
-      const data = await readDraft();
+      const preview = await draftSnapshot(),
+        { data } = preview;
       if (!data) return show("续写草稿", "<p>还没有暂存的普通记账内容。</p>");
-      return show(
+      show(
         "上次未完成",
         "<p>" +
           esc(
@@ -357,19 +365,25 @@ export async function center(
           tap("resume", "继续填写") +
           tap("discard", "舍弃草稿"),
       );
+      draftPreviews.set($('[data-a="hub:resume"]'), preview);
+      return;
     }
     case "resume": {
-      const draft = await readDraft();
-      check(draft);
+      const preview = draftPreviews.get($('[data-a="hub:resume"]'));
+      check(preview, "请重新打开草稿");
+      const draft = preview.data;
       return editor(draft.type, null, null, {
         ...draft,
+        draftVersion: preview.raw,
         resume: true,
         related: !!draft.cycle,
       });
     }
     case "discard":
       if (confirm("只舍弃暂存内容？")) {
-        await writeDraft(null, book.revision);
+        const preview = draftPreviews.get($('[data-a="hub:resume"]'));
+        check(preview, "请重新打开草稿");
+        await writeDraft(null, book.revision, "entryDraft", preview.raw);
         finish("已舍弃草稿");
       }
       return;

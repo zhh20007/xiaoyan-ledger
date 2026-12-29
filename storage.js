@@ -455,7 +455,17 @@ export async function restoreDay(day) {
   validate(b.records);
   return b;
 }
-function transaction(rev, write) {
+function sameDraft(old, expected) {
+  if (!old || !expected) return !old && !expected;
+  if (old.writeId || expected.writeId) return old.writeId === expected.writeId;
+  // Before 19.0 ordinary drafts had no writeId, including encrypted drafts.
+  if (old.locked || expected.locked)
+    return (
+      old.locked === expected.locked && String(old.iv) === String(expected.iv)
+    );
+  return JSON.stringify(old) === JSON.stringify(expected);
+}
+function transaction(rev, write, drafts = []) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, "readwrite"),
       s = tx.objectStore("book"),
@@ -475,35 +485,68 @@ function transaction(rev, write) {
         tx.abort();
         return;
       }
-      write(s, h, before, tx);
+      // Check and consume the exact draft in the same transaction as the ledger.
+      let index = 0;
+      function verify() {
+        if (index === drafts.length) return write(s, h, before, tx);
+        const [name, expected] = drafts[index++];
+        const request = s.get(name);
+        request.onsuccess = () => {
+          if (sameDraft(request.result, expected)) return verify();
+          reject(
+            Object.assign(Error("草稿已变动，请重新打开核对，未覆盖原内容"), {
+              name: "DraftConflict",
+            }),
+          );
+          tx.abort();
+        };
+      }
+      verify();
     };
   });
 }
-export async function commit(next, snapshot = false, reason = "change") {
+export async function commit(
+  next,
+  snapshot = false,
+  reason = "change",
+  draft = null,
+) {
+  if (draft)
+    check(
+      ["entryDraft", "scanDraft"].includes(draft[0]) && draft[1],
+      "请重新打开草稿",
+    );
   check(!next.migrationPending, "请先导出备份，腾出空间后重开账本");
   validate(next.records);
   const b = { ...next, revision: next.revision + 1, version12: true };
   const batch = await encodeBook(b),
     raw = batch.raw;
-  await transaction(next.revision, (s, h, before, tx) => {
-    persist(tx, batch);
-    if (snapshot && before) s.put(before, "previous");
-    if (reason === "upgrade" && before) s.put(before, "upgrade");
-    if (reason === "beforeUpdate" && before) s.put(before, "beforeUpdate");
-    if (reason === "change" || reason === "upgrade" || reason === "closing") {
-      if (reason !== "closing") {
-        if (before) s.put(before, "undo");
-        else s.put({ ...empty(), initial: true }, "undo");
+  await transaction(
+    next.revision,
+    (s, h, before, tx) => {
+      if (draft) s.delete(draft[0]);
+      persist(tx, batch);
+      if (snapshot && before) s.put(before, "previous");
+      if (reason === "upgrade" && before) s.put(before, "upgrade");
+      if (reason === "beforeUpdate" && before) s.put(before, "beforeUpdate");
+      if (reason === "change" || reason === "upgrade" || reason === "closing") {
+        if (reason !== "closing") {
+          if (before) s.put(before, "undo");
+          else s.put({ ...empty(), initial: true }, "undo");
+        }
+        const date = day(),
+          cutoff = new Date(
+            Date.parse(date) - ((next.keep || 30) - 1) * 86400000,
+          )
+            .toISOString()
+            .slice(0, 10);
+        h.delete(IDBKeyRange.upperBound(cutoff, true));
+        h.put({ day: date, book: raw });
       }
-      const date = day(),
-        cutoff = new Date(Date.parse(date) - ((next.keep || 30) - 1) * 86400000)
-          .toISOString()
-          .slice(0, 10);
-      h.delete(IDBKeyRange.upperBound(cutoff, true));
-      h.put({ day: date, book: raw });
-    }
-    s.put(raw, "current");
-  });
+      s.put(raw, "current");
+    },
+    draft ? [draft] : [],
+  );
   currentTokens = new Set(batch.raw.links.flat());
   batch.remember.forEach((f) => f());
   if (batch.parts.length) scheduleCleanup();
@@ -578,21 +621,27 @@ export async function protect(book, pass) {
   for (const d of await historyDays())
     past.push({ day: d, book: await repack(await restoreDay(d)) });
   await pendingDraft.catch(() => {});
-  const drafts = [];
+  const drafts = [],
+    originals = [];
   for (const name of ["entryDraft", "scanDraft"]) {
     const raw = await get(name);
+    originals.push([name, raw]);
     const draft = await unseal(raw, secret);
     if (draft) drafts.push([name, await seal(draft, key, s)]);
   }
-  await transaction(book.revision, (store, h, before, tx) => {
-    for (const k of ["entryDraft", "scanDraft"]) store.delete(k);
-    for (const [name, payload] of drafts) store.put(payload, name);
-    for (const area of areas) tx.objectStore(area).clear();
-    for (const batch of batches) persist(tx, batch);
-    store.put(now, "current");
-    for (const [name, value] of others) store.put(value, name);
-    for (const entry of past) h.put(entry);
-  });
+  await transaction(
+    book.revision,
+    (store, h, before, tx) => {
+      for (const k of ["entryDraft", "scanDraft"]) store.delete(k);
+      for (const [name, payload] of drafts) store.put(payload, name);
+      for (const area of areas) tx.objectStore(area).clear();
+      for (const batch of batches) persist(tx, batch);
+      store.put(now, "current");
+      for (const [name, value] of others) store.put(value, name);
+      for (const entry of past) h.put(entry);
+    },
+    originals,
+  );
   currentTokens = new Set(now.links.flat());
   batches[0].remember.forEach((f) => f());
   secret = key;
@@ -608,37 +657,37 @@ export function writeDraft(data, revision, name = "entryDraft", expected) {
     .catch(() => {})
     .then(async () => {
       const payload = data && (await seal({ data, revision }, secret, salt));
-      if (payload && name === "scanDraft")
-        payload.writeId = crypto.randomUUID();
-      await transaction(revision, (s, h, before, tx) => {
-        const write = () => (payload ? s.put(payload, name) : s.delete(name));
-        if (!expected) return write();
-        const request = s.get(name);
-        request.onsuccess = () => {
-          const old = request.result;
-          if (
-            !old ||
-            old.writeId !== expected.writeId ||
-            (!old.writeId &&
-              (old.locked
-                ? String(old.iv) !== String(expected.iv)
-                : old.data?.id !== expected.data?.id))
-          )
-            return tx.abort();
-          write();
-        };
-      });
+      if (payload) payload.writeId = crypto.randomUUID();
+      await transaction(
+        revision,
+        (s, h, before, tx) => {
+          if (payload) s.put(payload, name);
+          else s.delete(name);
+        },
+        expected === undefined ? [] : [[name, expected]],
+      );
+      return payload && { writeId: payload.writeId };
     });
   return pendingDraft;
 }
-export async function scanForRetry(id) {
+export async function draftSnapshot(name = "entryDraft") {
   await pendingDraft.catch(() => {});
-  const raw = await get("scanDraft");
+  const raw = await get(name);
   const data = (await unseal(raw, secret))?.data;
+  // Callers edit the decoded queue in place. Keep legacy comparison data separate.
+  return {
+    data,
+    raw:
+      raw && !raw.locked && !raw.writeId ? structuredClone(raw) : raw || null,
+  };
+}
+export async function scanForRetry(id, expected) {
+  const { data, raw } = await draftSnapshot("scanDraft");
   check(data && data.id === id, "批量草稿已更换，请重新打开核对");
+  if (expected)
+    check(sameDraft(raw, expected), "批量草稿已变动，请重新打开核对");
   return { data, raw };
 }
 export async function readDraft(name = "entryDraft") {
-  await pendingDraft.catch(() => {});
-  return (await unseal(await get(name), secret))?.data;
+  return (await draftSnapshot(name)).data;
 }

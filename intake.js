@@ -4,7 +4,7 @@ import {
   fingerprint,
   similar,
 } from "./scan16.js";
-import { hydrate, readDraft, writeDraft, scanForRetry } from "./storage.js";
+import { hydrate, draftSnapshot, writeDraft, scanForRetry } from "./storage.js";
 import { suggest } from "./assistant.js";
 import { receipt } from "./receipt.js";
 import { check, cents, kinds } from "./ledger.js";
@@ -51,9 +51,10 @@ export function createIntake({
 }) {
   let drafts = [],
     single,
-    queueId;
+    queueId,
+    queueVersion;
   function smart() {
-    queueId = null;
+    queueId = queueVersion = null;
     modal(
       "一句话记账",
       '<p>可以用键盘上的麦克风口述，或一次选 1 至 30 张票据。照片仅在本机识别。系统听写可能联网。</p><textarea id="sentence" placeholder="今天微信收了物业费1200，现金收了停车费300，买办公用品花了85"></textarea><label class="upload">' +
@@ -200,15 +201,19 @@ export function createIntake({
     }
     const resume = $("#resume16"),
       drop = $("#drop16");
-    readDraft("scanDraft")
-      .then((q) => {
-        if (q && resume.isConnected) resume.hidden = drop.hidden = false;
+    let shownVersion;
+    draftSnapshot("scanDraft")
+      .then(({ data, raw }) => {
+        if (data && resume.isConnected) {
+          shownVersion = raw;
+          resume.hidden = drop.hidden = false;
+        }
       })
       .catch(() => toast("请检查批量草稿"));
     drop.onclick = async () => {
       if (confirm("只清除尚未入账的批量识票草稿？"))
         try {
-          await writeDraft(null, current().revision, "scanDraft");
+          await writeDraft(null, current().revision, "scanDraft", shownVersion);
           resume.hidden = drop.hidden = true;
         } catch (e) {
           toast(e.message);
@@ -228,7 +233,8 @@ export function createIntake({
           true;
       reset.hidden = false;
       try {
-        let q = await readDraft("scanDraft");
+        let { data: q, raw: version } = await draftSnapshot("scanDraft");
+        if (signal.aborted) return;
         if (files) {
           if (q && !confirm("新批次将替换上次未完成的识别草稿，继续吗？")) {
             smart();
@@ -242,10 +248,14 @@ export function createIntake({
           }
           q = { images, entries: [], id: crypto.randomUUID() };
           if (signal.aborted) return;
-          await writeDraft(q, current().revision, "scanDraft");
+          version = await writeDraft(
+            q,
+            current().revision,
+            "scanDraft",
+            version,
+          );
         }
         check(q, "未找到批量草稿");
-        queueId = q.id;
         pause.hidden = false;
         for (let i = q.entries.length; i < q.images.length; i++) {
           while (paused && !signal.aborted)
@@ -255,10 +265,17 @@ export function createIntake({
           const entry = await scanEntry(q.images[i], files?.[i], i, signal);
           if (signal.aborted) return;
           q.entries.push(entry);
-          await writeDraft(q, current().revision, "scanDraft");
+          version = await writeDraft(
+            q,
+            current().revision,
+            "scanDraft",
+            version,
+          );
         }
         await hydrate(current().records);
         if (signal.aborted) return;
+        queueId = q.id;
+        queueVersion = version;
         drafts = q.entries.map((e, i) => ({
           ...e,
           photo: q.images[i],
@@ -517,16 +534,13 @@ export function createIntake({
           !confirm("发现相同账目，仍要保存吗？")
         )
           return;
-        await save({ records: next });
-        if (queueId) {
-          try {
-            if ((await readDraft("scanDraft"))?.id === queueId)
-              await writeDraft(null, current().revision, "scanDraft");
-          } catch {
-            toast("批量草稿未清除，请核对防止重复入账");
-          }
-          queueId = null;
-        }
+        await save(
+          { records: next },
+          false,
+          null,
+          queueId ? ["scanDraft", queueVersion] : null,
+        );
+        queueId = queueVersion = null;
         saved(next.at(-1).date);
         drafts = [];
         finish("已记好");
@@ -560,7 +574,7 @@ export function createIntake({
         controls.forEach((c) => (c.disabled = true));
         status.textContent = "正在本机重识别，请稍候…";
         try {
-          const { data: q, raw } = await scanForRetry(queueId);
+          const { data: q, raw } = await scanForRetry(queueId, queueVersion);
           check(
             q.images[index] === original.photo &&
               q.entries[index]?.line === original.line,
@@ -589,8 +603,14 @@ export function createIntake({
           q.entries[index] = entry;
           q.images[index] = image;
           if (signal.aborted) return;
-          await writeDraft(q, current().revision, "scanDraft", raw);
+          const nextVersion = await writeDraft(
+            q,
+            current().revision,
+            "scanDraft",
+            raw,
+          );
           if (signal.aborted) return;
+          queueVersion = nextVersion;
           edited[i] = next;
           drafts = edited;
           review();
@@ -671,11 +691,12 @@ export function createIntake({
     smart,
     handle,
     review(entries) {
+      queueId = queueVersion = null;
       drafts = entries;
       return review();
     },
     discard() {
-      queueId = null;
+      queueId = queueVersion = null;
       drafts = [];
       single = null;
     },

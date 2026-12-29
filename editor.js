@@ -219,6 +219,8 @@ export function editEntry(
     keypad(f, busy);
     const status = f.querySelector("#draft16");
     let pending = Promise.resolve();
+    let draftVersion = seed?.draftVersion || null;
+    let occupied = false;
     function suggestAmounts() {
       if (book.hide) return;
       const item = control("item").value;
@@ -241,7 +243,7 @@ export function editEntry(
     );
     suggestAmounts();
     const capture = () => {
-      if (!status || !f.isConnected) return;
+      if (!status || !f.isConnected || occupied) return;
       const v = Object.fromEntries(new FormData(f));
       const draft = {
         type,
@@ -264,11 +266,25 @@ export function editEntry(
         ]),
       };
       status.textContent = "暂存中…";
-      pending = writeDraft(draft, book.revision)
-        .then(() => (status.textContent = "已暂存 · 照片需重选"))
-        .catch(
-          () => (status.textContent = "暂存失败，请保留本页并核对其他窗口"),
-        );
+      pending = pending.then(async () => {
+        if (occupied) return;
+        try {
+          draftVersion = await writeDraft(
+            draft,
+            book.revision,
+            "entryDraft",
+            draftVersion,
+          );
+          status.textContent = "已暂存 · 照片需重选";
+        } catch (error) {
+          if (error.name === "DraftConflict") {
+            occupied = true;
+            status.textContent = draftVersion
+              ? "草稿已变动，本页未暂存，请重新核对草稿"
+              : "已有其他草稿，本笔未暂存，可直接保存入账";
+          } else status.textContent = "暂存失败，请保留本页并核对其他窗口";
+        }
+      });
     };
     const parts = () => [...f.querySelectorAll("#parts .pair")];
     function remainder(list) {
@@ -501,11 +517,11 @@ export function editEntry(
         await pending;
         if ((r?.refundOf || r?.obligation) && r.type !== type)
           throw Error("关联款项不可更改方向");
-        const revision = await saveEntry(entry, editing ? r : null);
-        if (status)
-          await writeDraft(null, revision).catch(() =>
-            toast("草稿未清除，请勿重复保存"),
-          );
+        await saveEntry(
+          entry,
+          editing ? r : null,
+          status && draftVersion ? ["entryDraft", draftVersion] : null,
+        );
         savedDate(v.date);
         finish("已保存");
         celebrate(profile);

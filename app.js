@@ -68,7 +68,7 @@ function editor(...args) {
       remaining,
       modal,
       run,
-      async saveEntry(entry, prior) {
+      async saveEntry(entry, prior, draft) {
         const pendingBook = book;
         const conflict = await hasChanged(book.revision);
         if (conflict) {
@@ -122,11 +122,16 @@ function editor(...args) {
           profile = checkedProfile(book.profile || {});
         }
         try {
-          await save({
-            records: prior
-              ? book.records.map((x) => (x.id === entry.id ? entry : x))
-              : [...book.records, entry],
-          });
+          await save(
+            {
+              records: prior
+                ? book.records.map((x) => (x.id === entry.id ? entry : x))
+                : [...book.records, entry],
+            },
+            false,
+            null,
+            draft,
+          );
         } catch (e) {
           book = pendingBook;
           profile = checkedProfile(book.profile || {});
@@ -1142,7 +1147,7 @@ function detail(r) {
           line("delete:" + r.id, "trash-2", "移到回收站")),
   );
 }
-async function save(change, replacing = false, reason = null) {
+async function save(change, replacing = false, reason = null, draft = null) {
   await hydrate(change.records || book.records);
   let audit;
   if (change.records && !replacing) {
@@ -1191,6 +1196,7 @@ async function save(change, replacing = false, reason = null) {
     { started: today(), ...book, ...change },
     replacing && (importingFile || reason === "partition"),
     reason || (change.records ? "change" : "settings"),
+    draft,
   );
   if (change.records && book.records.length === 1)
     navigator.storage
@@ -2635,7 +2641,7 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 同额账单核对</h3><p>多笔金额相同时，先核对编号、时间和事项，再处理只有金额的记录。候选冲突时请对照原账。</p><p>开启日结保护后，补记旧账或调整拆分渠道会提示哪些日结需要复核。更正原因可在操作历史查看。</p><p>在变更与关联里勾选要找回的字段。恢复旧备注可以保留现有金额、渠道和票据。</p><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
+          " · 草稿防覆盖</h3><p>先写了一半又来一笔收款？新账可直接保存，原草稿留在工作中心。多窗口续写、批量识票或改密码时，会核对草稿有没有变化。</p><p>多笔金额相同时，先核对编号、时间和事项，再处理只有金额的记录。候选冲突时请对照原账。</p><p>开启日结保护后，补记旧账或调整拆分渠道会提示哪些日结需要复核。更正原因可在操作历史查看。</p><p>在变更与关联里勾选要找回的字段。恢复旧备注可以保留现有金额、渠道和票据。</p><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
           (profile.workMode
             ? ""
             : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
