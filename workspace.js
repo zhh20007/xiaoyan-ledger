@@ -7,43 +7,92 @@ import { kinds } from "./ledger.js";
 // Keep the viewer limited to visible thumbnails. Full photos stay behind the detail action.
 export function gallery(rows, page, modal, money) {
   const photos = rows.filter((r) => r.photo);
-  const subset = photos.slice(page * 12, page * 12 + 12);
   modal(
     "票据仓库",
-    "<p>共 " +
-      photos.length +
-      " 张 · 点开可核对原账</p>" +
-      '<div class="gallery14">' +
-      subset
-        .map((r, i) =>
-          btn(
-            "row:" + r.id,
-            '<canvas width="240" height="180" data-thumb="' +
-              i +
-              '" aria-hidden="true"></canvas><b>' +
-              esc(r.item) +
-              "</b><small>" +
-              r.date +
-              " · " +
-              kinds[r.type] +
-              " " +
-              money(r.fen) +
-              "</small>",
-          ),
-        )
-        .join("") +
-      "</div>" +
-      (page ? btn("gallery:" + (page - 1), "上一页", "text") : "") +
-      (photos.length > (page + 1) * 12
-        ? btn("gallery:" + (page + 1), "下一页", "text")
-        : ""),
+    '<label>查找凭证<input type="search" autocomplete="off" maxlength="100" id="photoSearch" placeholder="事项、日期、方式、备注或编号"></label><p id="photoCount" role="status"></p><div class="gallery14"></div><button type="button" class="text" id="photoPrev">上一页</button><button type="button" class="text" id="photoNext">下一页</button>',
   );
-  const canvases = [...document.querySelectorAll("canvas[data-thumb]")];
+  const search = document.querySelector("#photoSearch"),
+    grid = document.querySelector(".gallery14"),
+    prev = document.querySelector("#photoPrev"),
+    next = document.querySelector("#photoNext");
+  let matches = photos;
+  function show(index) {
+    observer.disconnect();
+    const pages = Math.ceil(matches.length / 12);
+    page = Math.max(0, Math.min(index, pages - 1));
+    const subset = matches.slice(page * 12, page * 12 + 12);
+    document.querySelector("#photoCount").textContent = pages
+      ? matches.length +
+        " 笔 · " +
+        countPhotos(matches) +
+        " 张 · 第 " +
+        (page + 1) +
+        " / " +
+        pages +
+        " 页 · 点开可核对原账"
+      : "没有找到凭证，试试缩短关键词";
+    grid.innerHTML = subset
+      .map((r, i) =>
+        btn(
+          "row:" + r.id,
+          '<canvas width="240" height="180" data-thumb="' +
+            i +
+            '" aria-hidden="true"></canvas><b>' +
+            esc(r.item) +
+            "</b><small>" +
+            esc(r.date) +
+            " · " +
+            kinds[r.type] +
+            " " +
+            money(r.fen) +
+            "</small>",
+        ),
+      )
+      .join("");
+    prev.hidden = !page;
+    next.hidden = page + 1 >= pages;
+    for (const c of grid.querySelectorAll("canvas")) {
+      sources.set(c, subset[+c.dataset.thumb]);
+      observer.observe(c);
+    }
+  }
+  const sources = new WeakMap();
+  search.oninput = () => {
+    const terms = search.value
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    matches = terms.length
+      ? photos.filter((r) => {
+          const text = [
+            r.item,
+            r.date,
+            r.method,
+            r.note,
+            r.reference,
+            kinds[r.type],
+            ...(r.split || []).map((part) => part.method),
+          ]
+            .join(" ")
+            .toLowerCase();
+          return terms.every((term) => text.includes(term));
+        })
+      : photos;
+    show(0);
+  };
+  function turn(delta) {
+    show(page + delta);
+    grid.closest("dialog").scrollTop = 0;
+    grid.querySelector("button")?.focus({ preventScroll: true });
+  }
+  prev.onclick = () => turn(-1);
+  next.onclick = () => turn(1);
   async function draw(c) {
     if (!c.isConnected) return;
     const img = new Image();
     try {
-      const row = subset[+c.dataset.thumb];
+      const row = sources.get(c);
       await hydrate([row]);
       img.src = row.photo;
       await img.decode();
@@ -73,7 +122,7 @@ export function gallery(rows, page, modal, money) {
     },
     { root: document.querySelector("dialog"), rootMargin: "100px" },
   );
-  for (const c of canvases) observer.observe(c);
+  show(page);
   return () => observer.disconnect();
 }
 export function workday({ rows, profile, idx, date, summary, modal, totals }) {

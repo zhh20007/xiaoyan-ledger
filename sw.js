@@ -1,11 +1,11 @@
 const prefix='xy11-'+self.registration.scope+'-v16-'
-const version=prefix+'1e7e6c81a01ef2'
+const version=prefix+'cde1e83fe49af9'
 const hashes={
   "180.png": "a25fd181faf0c9cc68d25f2fd7cb32ec99fb44991c7a8398b55964d11f58fd0b",
   "192.png": "185689c68483d8535cdc197961c1e4994f32f42d462dbd8e767a1c0df02efb5c",
   "512.png": "872b9868828598b513dfc62a343317be01be2befae38ad5c4b9d3732aba6a9ab",
   "analysis-worker.js": "bd0eac75df8f3af822fb2fd4e706ef7cc8b2c1193ad435c74539fa817fcf40de",
-  "app.js": "88ef2d64deb96f1a979ad5165164ffef7b62bae24bd8da18148e684833d5fb87",
+  "app.js": "a5effbc58491b90dc06bee439591eac9204a2607dd06aef7a6b213a290a4273f",
   "app.webmanifest": "ce0ae74d67f640cd5b6feaba8203bfbec0010be6e3d512ed7848a55c382b4dfe",
   "archive16.js": "9bb8b100fdf9fd9362361a7e385c60d626b6baf36a37dcab17a06bbdcfb4faa6",
   "assistant.js": "ecc0c9d6f8564b08a32567d4e58670ca162e4c98b2781717816d4361cbd6dd30",
@@ -28,7 +28,7 @@ const hashes={
   "icons.js": "22c14e337d4030d7a22559b1ef1bd6efd626a4fa0a46887b5c56e5d9d106c32b",
   "index.html": "2c91480924269b8c9b1a5d5057f66b5d8e4a4ea78d5e1d732187b8380bd31605",
   "insights.js": "1edb30e0739102d98b66c87a9ea70bcf0ae3130cf2e197ca70b0b48c6b01d1b0",
-  "intake.js": "267735e0cf71d0a63c4bdbbc0be3fd696c4a4242521ceff2121d0f3058528c3b",
+  "intake.js": "1d3f5adb812798a2f03498afabe3f6e23bd7b0be8bfaf7b70668d1597b72310a",
   "journal-image.js": "2923384cadf50aabf068af4612ff3c31310e0cb3108e03cce638a1d61c21eba2",
   "keepsake.js": "66879a2a453b5bbd5ab75ce138fb2f83b2505f6701ae96f78b00673c24eb8f56",
   "ledger.js": "6d8a845a26a32a59b79d26b6de0e0ea7a389b80198d86c4bbef2fddd6495a59e",
@@ -65,7 +65,7 @@ const hashes={
   "smart17.css": "9616784bedfb54673e05bf84ddce835d53161c1fcb2f882d03666550d43a927e",
   "smart17.js": "a9b94686fdaa25fdb5c921b477af8d524458306b10401074df0d43c9696931fe",
   "spring.css": "2f61d52a4b5f7bf5dfae142be4667934f94d56ac935e07c326d27db05fae9218",
-  "storage.js": "8883a06afc3f6146191c374e1bc7adb132c6dee975276d32e93dd9b5a035ba0a",
+  "storage.js": "a41e68665ef01956f6991ed8887ed2908592b0830b678695ae59f5f470e5d459",
   "studio.js": "f43d7dc3cf2e591354672f213910e0ea23873bed7405bb1555ccef51fbe40eea",
   "style.css": "0715827182e1b9fca05ab764997ce84ba74eca3ada694f42d6d8bac374514b13",
   "ticket.js": "d07a865b8fdc841b43bf76bbb826b82a2afcdbd84a6eaa0df35311ee37e62685",
@@ -73,13 +73,13 @@ const hashes={
   "touch.js": "66d53646b8d9ff3b623fd5a703bf115659808f3182aa92e65408d1451fac9c11",
   "ui.js": "288aab25e8febb21dd51c65769f6dd712723dcd5f15cd96d1eb00d809e9c55e3",
   "vault.js": "286bcab833213e463f8dbca38db2084efcf422b35bdd84d123c01813eab178c8",
-  "version.js": "f081c0aee45104c848965420899b54dff310942294ca587c93ab7471e872ade4",
+  "version.js": "3f0f7af9a5a6a7b11acb9998963feef0f8de8f7ed192b6ec5d32dbe2542b0565",
   "wall-lock.js": "9415b20b5b0828f4cc4d633f53b09d53622b104cdd7e049334a67e630db669c0",
   "wall-version.js": "ee35124c409cb69d3193890352a4f46b0eefa598edab0cd6c24342f06b344983",
   "wall.bin": "44d17c1a28a955c09ae2962e5a3e0ab3938d7e0987bb1fa4d6d83a760850735d",
   "window.js": "5cb5a7dba5cc2ffadadb398176d9d5a6ff4fe9a696c4a2605f74d5eae25f0f35",
   "work.js": "ada5d3198c772279c23603ddb1065820a2af9b7e5bb806b441639468c88342c0",
-  "workspace.js": "0d959a325892ed84db5b8ee3dd1cd15419264abc15d3eaebbd87a2c61d1c369d",
+  "workspace.js": "f16002811d75c5d796a6ab57d7027645bad91da6848d48f2ef0f3d2c3517d7ef",
   "world.js": "2c0b14a8ad2c0401ede42f8b111328744502830910c16f84309facbfe4836389",
   "./": "2c91480924269b8c9b1a5d5057f66b5d8e4a4ea78d5e1d732187b8380bd31605"
 }

@@ -603,16 +603,40 @@ export async function protect(book, pass) {
 
 // Drafts stay outside snapshots and are sealed with the ledger's active key.
 let pendingDraft = Promise.resolve();
-export function writeDraft(data, revision, name = "entryDraft") {
+export function writeDraft(data, revision, name = "entryDraft", expected) {
   pendingDraft = pendingDraft
     .catch(() => {})
     .then(async () => {
       const payload = data && (await seal({ data, revision }, secret, salt));
-      await transaction(revision, (s) =>
-        payload ? s.put(payload, name) : s.delete(name),
-      );
+      if (payload && name === "scanDraft")
+        payload.writeId = crypto.randomUUID();
+      await transaction(revision, (s, h, before, tx) => {
+        const write = () => (payload ? s.put(payload, name) : s.delete(name));
+        if (!expected) return write();
+        const request = s.get(name);
+        request.onsuccess = () => {
+          const old = request.result;
+          if (
+            !old ||
+            old.writeId !== expected.writeId ||
+            (!old.writeId &&
+              (old.locked
+                ? String(old.iv) !== String(expected.iv)
+                : old.data?.id !== expected.data?.id))
+          )
+            return tx.abort();
+          write();
+        };
+      });
     });
   return pendingDraft;
+}
+export async function scanForRetry(id) {
+  await pendingDraft.catch(() => {});
+  const raw = await get("scanDraft");
+  const data = (await unseal(raw, secret))?.data;
+  check(data && data.id === id, "批量草稿已更换，请重新打开核对");
+  return { data, raw };
 }
 export async function readDraft(name = "entryDraft") {
   await pendingDraft.catch(() => {});

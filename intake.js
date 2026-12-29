@@ -4,7 +4,7 @@ import {
   fingerprint,
   similar,
 } from "./scan16.js";
-import { hydrate, readDraft, writeDraft } from "./storage.js";
+import { hydrate, readDraft, writeDraft, scanForRetry } from "./storage.js";
 import { suggest } from "./assistant.js";
 import { receipt } from "./receipt.js";
 import { check, cents, kinds } from "./ledger.js";
@@ -13,6 +13,32 @@ import { recognize, duplicate, parseLines } from "./tools.js";
 import { celebrate } from "./companion.js";
 import I from "./icons.js";
 import { btn, field, esc, shift, today, $ } from "./ui.js";
+const failedScan = "读取失败，请手填或移除此笔";
+async function scanEntry(image, file, index, signal) {
+  let result = {};
+  if (image) {
+    const blob =
+      file ||
+      new Blob(
+        [Uint8Array.from(atob(image.split(",")[1]), (x) => x.charCodeAt(0))],
+        { type: "image/jpeg" },
+      );
+    result = await recognize(blob, () => {}, null, signal).catch(() => ({}));
+  }
+  if (signal.aborted) return;
+  const text = result.text?.trim() || "";
+  return {
+    ...ticketDraft(text),
+    scanFailed: !text,
+    line:
+      "第 " +
+      (index + 1) +
+      " 张 · " +
+      (result.quality || "") +
+      (text || failedScan),
+    print16: image ? await fingerprint(image).catch(() => "") : "",
+  };
+}
 export function createIntake({
   modal,
   formPage,
@@ -226,40 +252,18 @@ export function createIntake({
             await new Promise((done) => setTimeout(done, 180));
           if (signal.aborted) return;
           status.textContent = "本机识别 " + (i + 1) + " / " + q.images.length;
-          const image = q.images[i];
-          let result = {};
-          if (image) {
-            const blob =
-              files?.[i] ||
-              new Blob(
-                [
-                  Uint8Array.from(atob(image.split(",")[1]), (x) =>
-                    x.charCodeAt(0),
-                  ),
-                ],
-                { type: "image/jpeg" },
-              );
-            result = await recognize(blob, () => {}, null, signal).catch(
-              () => ({ text: "" }),
-            );
-          }
+          const entry = await scanEntry(q.images[i], files?.[i], i, signal);
           if (signal.aborted) return;
-          q.entries.push({
-            ...ticketDraft(result.text || ""),
-            line:
-              "第 " +
-              (i + 1) +
-              " 张 · " +
-              (result.quality || "") +
-              (result.text || "读取失败，请手填或移除此笔"),
-            print16: image ? await fingerprint(image).catch(() => "") : "",
-          });
-          if (signal.aborted) return;
+          q.entries.push(entry);
           await writeDraft(q, current().revision, "scanDraft");
         }
         await hydrate(current().records);
         if (signal.aborted) return;
-        drafts = q.entries.map((e, i) => ({ ...e, photo: q.images[i] }));
+        drafts = q.entries.map((e, i) => ({
+          ...e,
+          photo: q.images[i],
+          scanIndex: i,
+        }));
         review();
       } catch (e) {
         if (!signal.aborted) {
@@ -305,6 +309,18 @@ export function createIntake({
       smart();
       $("#sentence").value = typed;
     };
+  }
+  function editedDrafts() {
+    const values = Object.fromEntries(new FormData($("#sheet")));
+    return drafts.map((d, i) => ({
+      ...d,
+      item: values["i" + i],
+      method: values["m" + i],
+      type: values["k" + i] || "",
+      date: values["d" + i],
+      time: values["t" + i] ?? d.time,
+      amount: values["n" + i],
+    }));
   }
   function review() {
     const photos = new Set();
@@ -378,6 +394,16 @@ export function createIntake({
               (d.learned ? " · 按过往同名账目推荐" : "") +
               (seen[i] ? " · 已出现相同照片或相似票据，请核对" : "") +
               "</small>" +
+              (queueId && (d.scanFailed ?? d.line?.endsWith(failedScan))
+                ? (d.photo
+                    ? '<button type="button" class="secondary" data-retry="' +
+                      i +
+                      '">只重识别这张</button>'
+                    : "") +
+                  '<label class="upload">重新选图识别这张<input type="file" accept="image/*" data-replace="' +
+                  i +
+                  '"></label><p role="status"></p>'
+                : "") +
               (d.refund
                 ? "<p>疑似退押金，请移除这行并从押金管理的原账退款。</p>"
                 : d.unclear
@@ -507,6 +533,87 @@ export function createIntake({
         celebrate(current().profile || {});
       },
     );
+    if (queueId) {
+      const form = $("#sheet"),
+        controller = new AbortController(),
+        { signal } = controller;
+      onClear(() => controller.abort());
+      let busy = false;
+      form.addEventListener(
+        "submit",
+        (e) => {
+          if (busy) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+      async function retry(control, i, file) {
+        if (busy) return;
+        const edited = editedDrafts(),
+          original = drafts[i],
+          index = original.scanIndex;
+        const status = control.closest(".draft").querySelector("[role=status]");
+        const controls = [...form.elements].filter((c) => !c.disabled);
+        busy = true;
+        controls.forEach((c) => (c.disabled = true));
+        status.textContent = "正在本机重识别，请稍候…";
+        try {
+          const { data: q, raw } = await scanForRetry(queueId);
+          check(
+            q.images[index] === original.photo &&
+              q.entries[index]?.line === original.line,
+            "这张票据已更新，请重新打开核对",
+          );
+          const image = file ? await receipt(file) : original.photo;
+          if (signal.aborted) return;
+          const entry = await scanEntry(image, file, index, signal);
+          if (signal.aborted) return;
+          const text = !entry.scanFailed;
+          check(
+            text || !original.photo,
+            "未识别到文字，已保留原票，请换图或手填",
+          );
+          const next = { ...entry, photo: image, scanIndex: index };
+          for (const key of [
+            "item",
+            "method",
+            "amount",
+            "date",
+            "time",
+            "type",
+          ])
+            if (edited[i][key] !== (q.entries[index][key] ?? ""))
+              next[key] = edited[i][key];
+          q.entries[index] = entry;
+          q.images[index] = image;
+          if (signal.aborted) return;
+          await writeDraft(q, current().revision, "scanDraft", raw);
+          if (signal.aborted) return;
+          edited[i] = next;
+          drafts = edited;
+          review();
+          const target = $("#sheet").querySelectorAll(".draft")[i];
+          target.scrollIntoView({ block: "start" });
+          toast(text ? "已重新识别，请核对后保存" : "已保留新图，请手填或重试");
+        } catch (e) {
+          if (!signal.aborted)
+            status.textContent = e.message || "重试失败，请换图或手填";
+        } finally {
+          busy = false;
+          controls.forEach((c) => (c.disabled = false));
+        }
+      }
+      for (const control of form.querySelectorAll("[data-retry]"))
+        control.onclick = () => retry(control, +control.dataset.retry);
+      for (const control of form.querySelectorAll("[data-replace]"))
+        control.onchange = () => {
+          const file = control.files[0];
+          control.value = "";
+          if (file) retry(control, +control.dataset.replace, file);
+        };
+    }
     drafts.forEach((d, i) => {
       if (!d.receipt) return;
       if (d.fromScreen) {
@@ -555,18 +662,7 @@ export function createIntake({
         check(drafts.length && drafts.length <= 50, "请输入 1 到 50 条记录");
         return review();
       case "omit": {
-        const values = Object.fromEntries(new FormData($("#sheet")));
-        drafts = drafts
-          .map((d, i) => ({
-            ...d,
-            item: values["i" + i],
-            method: values["m" + i],
-            type: values["k" + i],
-            date: values["d" + i],
-            time: values["t" + i] ?? d.time,
-            amount: values["n" + i],
-          }))
-          .filter((d, i) => i !== +v);
+        drafts = editedDrafts().filter((d, i) => i !== +v);
         return drafts.length ? review() : smart();
       }
     }
