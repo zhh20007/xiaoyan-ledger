@@ -80,6 +80,72 @@ export function logView(log = []) {
       .join("") || "<p>从 14.0 开始记录操作。</p>"
   );
 }
+
+// Only fields present in the historical schema can be recovered. A payment
+// and its split lines must change together to keep the sum consistent.
+export function fieldChoices(row, log, money) {
+  const groups = [
+    ["payment", "金额与渠道", ["fen", "method", "split"]],
+    ["date", "日期与时间", ["date", "time"]],
+    ["item", "事项", ["item"]],
+    ["note", "备注", ["note"]],
+    ["party", "业务对象", ["party"]],
+    ["reference", "编号", ["reference"]],
+    ["dueDate", "跟进日期", ["dueDate"]],
+    ["custom", "自定义字段", ["fieldName", "fieldValue"]],
+  ];
+  const describe = (entry, keys) =>
+    keys
+      .map((key) => {
+        if (key === "fen") return money(entry.fen);
+        if (key === "split")
+          return entry.split
+            ?.map((x) => x.method + " " + money(x.fen))
+            .join(" + ");
+        return entry[key];
+      })
+      .filter(Boolean)
+      .join(" · ") || "空";
+  const options = [];
+  for (const [name, title, keys] of groups) {
+    if (
+      !keys.some(
+        (key) =>
+          Object.hasOwn(log.before, key) || Object.hasOwn(log.after || {}, key),
+      )
+    )
+      continue;
+    if (
+      !keys.some(
+        (key) =>
+          JSON.stringify(row[key] ?? "") !==
+          JSON.stringify(log.before[key] ?? ""),
+      )
+    )
+      continue;
+    if (
+      name === "payment" &&
+      (!Array.isArray(log.before.split) || log.before.type !== row.type)
+    )
+      continue;
+    options.push({
+      name,
+      title,
+      keys,
+      html:
+        '<label><input type="checkbox" name="' +
+        name +
+        '">' +
+        title +
+        " · 当前 " +
+        esc(describe(row, keys)) +
+        "<br>恢复为 " +
+        esc(describe(log.before, keys)) +
+        "</label>",
+    });
+  }
+  return options;
+}
 export function gestures(main, action) {
   let timer,
     start,

@@ -1,4 +1,5 @@
 import { missingDays, operating } from "./smart17.js";
+import { fieldChoices } from "./session.js";
 import {
   handoverSummary,
   checkedHandover,
@@ -619,12 +620,62 @@ export async function center(
                           money(l.before.fen),
                           "恢复字段",
                         ].join(" · "),
+                      ) +
+                      btn(
+                        "hub:fields:" + i,
+                        "只恢复部分字段",
+                        "secondary",
+                        "选择恢复 " +
+                          new Date(l.at).toLocaleString() +
+                          " 修改前的部分字段",
                       )
                     : "")
                 : "",
             )
             .join(""),
       );
+    case "fields": {
+      const history = book.log?.[+id];
+      const row = rows.find((x) => x.id === history?.id);
+      check(row && history.before, "请重新打开原账的修改记录");
+      const choices = fieldChoices(row, history, money);
+      if (!choices.length)
+        return show(
+          "选择恢复内容",
+          "<p>可恢复的字段和当前账目相同。</p>" +
+            tap("history:" + row.id, "返回变更记录"),
+        );
+      return form(
+        "选择恢复内容",
+        "<p>只恢复勾选项，保留当前票据、方向、关联和其他字段。金额与渠道一起恢复。</p>" +
+          choices.map((x) => x.html).join(""),
+        "核对并恢复",
+        async (values) => {
+          const selected = choices.filter(
+            (option) => values[option.name] === "on",
+          );
+          check(selected.length, "请先勾选要恢复的内容");
+          const updated = { ...row, stamp: Date.now() };
+          for (const option of selected)
+            for (const key of option.keys) {
+              if (history.before[key] === undefined) delete updated[key];
+              else updated[key] = history.before[key];
+            }
+          if (
+            !confirm(
+              "仅恢复本笔的" +
+                selected.map((x) => x.title).join("、") +
+                "，保留当前票据和其他字段？",
+            )
+          )
+            return;
+          await save({
+            records: book.records.map((x) => (x.id === row.id ? updated : x)),
+          });
+          finish("已恢复所选字段");
+        },
+      );
+    }
     case "undo": {
       const l = book.log[+id];
       check(l.before);
