@@ -29,6 +29,7 @@ export function editEntry(
     const currentPlan = seed?.plan || r?.plan;
     const editing = !!r;
     const busy = !!seed?.busy;
+    const session = seed?.resume ? null : seed?.session;
     if (seed)
       r = {
         ...seed,
@@ -73,7 +74,7 @@ export function editEntry(
         esc(
           part.length || parent?.split.length
             ? ""
-            : r?.method || parent?.method || methods[0],
+            : (r?.method ?? parent?.method ?? methods[0]),
         ) +
         '"></label><div class="chips">' +
         methods.map((m) => btn("method:" + m, m)).join("") +
@@ -139,6 +140,22 @@ export function editEntry(
     const f = $("#editor");
     if (busy) f.classList.add("busy17");
     const control = (name) => f.elements.namedItem(name);
+    if (session && !book.hide) {
+      const summary = document.createElement("div");
+      summary.id = "session184";
+      summary.className = "chips";
+      const totals = Object.entries(kinds)
+        .filter(([key]) => session[key])
+        .map(([key, label]) => label + " " + amount(session[key]));
+      summary.innerHTML =
+        '<small role="status">本轮已保存 ' +
+        esc(session.count) +
+        " 笔 · " +
+        totals.join(" · ") +
+        "</small>" +
+        btn("same184", "填上笔金额 ¥" + amount(session.last), "secondary");
+      f.querySelector(".cash").before(summary);
+    }
     const notice = document.createElement("small");
     notice.id = "notice17";
     notice.setAttribute("role", "status");
@@ -262,6 +279,8 @@ export function editEntry(
     }
     function preview() {
       const list = parts();
+      const repeat = f.querySelector('[data-a="same184"]');
+      if (repeat) repeat.disabled = !!control("amount").value.trim();
       const hint = f.querySelector("#balance17");
       f.querySelector('[data-a="pair17"]').disabled = !!list.length;
       f.querySelector('[data-a="fill17"]').disabled = list.length < 2;
@@ -336,13 +355,15 @@ export function editEntry(
     }
     syncMethod();
     preview();
-    let chosen = !!seed?.method;
+    let chosen = seed?.method !== undefined;
     f.elements.namedItem("method").oninput = () => (chosen = true);
     f.onclick = (e) => {
       let b = e.target.closest("button");
       if (!b?.dataset.a) return;
       let [a, ...segments] = b.dataset.a.split(":");
       const v = segments.join(":");
+      if (a === "same184" && session && !book.hide)
+        control("amount").value = amount(session.last);
       if (a === "guess17") {
         const x = suggestions[+v];
         if (!x || parts().length) return;
@@ -493,14 +514,26 @@ export function editEntry(
           !matchMedia("(prefers-reduced-motion: reduce)").matches
         )
           navigator.vibrate?.(12);
-        if (e.submitter?.value === "more")
+        if (e.submitter?.value === "more") {
+          const next = {
+            income: 0,
+            expense: 0,
+            deposit: 0,
+            count: 0,
+            ...session,
+          };
+          next.count++;
+          next[type] += entry.fen;
+          next.last = entry.fen;
           again(type, null, null, {
             date: v.date,
             item: entry.item,
             method: split.length ? "" : entry.method,
+            session: next,
             raw: "",
             busy,
           });
+        }
       });
     };
   }
