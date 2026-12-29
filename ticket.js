@@ -2,7 +2,7 @@ import { validDate } from "./ledger.js";
 
 // Match the whole money token. Never take the tail of a serial number or a malformed decimal.
 const money =
-  /^(?:人民币|CNY|RMB|¥)?\s*((?:\d{1,3}(?:,\d{3})+|\d{1,8})(?:\.\d{1,2})?)(?=$|元|圆|\s|[^\d.,:/年月日号A-Za-z-])/i;
+  /^(?:人民币|CNY|RMB|¥)?\s*((?:\d{1,3}(?:,\d{3})+|\d{1,8})(?:\.\d{1,2})?)(?!\s*[页¥])(?=$|元|圆|\s|[^\d.,:/年月日号A-Za-z-])/i;
 const tiers = [
   /实付(?:金额|款)?|实际支付(?:金额)?|实收(?:金额|款)?|支付成功|付款成功|收款成功|微信收款|到账(?:金额)?|退款金额/g,
   /[小少]写\)?|价税合计/g,
@@ -75,13 +75,24 @@ function extract(lines, road) {
   return [amount > 0 ? amount.toFixed(2) : "", label.replace(/\)$/, "")];
 }
 export function ticketDraft(raw) {
+  // OCR sometimes inserts 页 before the yuan sign. Never drop arbitrary
+  // characters or digits, or accept a partial amount from a longer line.
+  let noisyCurrency = false;
   const lines = raw
     .normalize("NFKC")
     .split(/\n/)
     .map((s) =>
       s.trim().replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, ""),
     )
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((line) => {
+      const match = line.match(
+        /^(实付金额|实收金额)\s*页\s*¥\s*((?:\d{1,3}(?:,\d{3})+|\d{1,8})\.\d{2})$/,
+      );
+      if (!match) return line;
+      noisyCurrency = true;
+      return match[1] + " ¥" + match[2];
+    });
   const text = lines.join("\n");
   const travel = [
     [/停车缴费|停车费/, "停车费"],
@@ -207,9 +218,11 @@ export function ticketDraft(raw) {
       ? "疑似退款，请核对原交易"
       : conflict
         ? "金额或方向存在冲突，请手动核对"
-        : signedAmount
-          ? "支付平台带符号金额"
-          : label;
+        : noisyCurrency && amount
+          ? "金额符号前有杂字，请对照原票"
+          : signedAmount
+            ? "支付平台带符号金额"
+            : label;
   const item =
     text
       .match(
@@ -231,6 +244,11 @@ export function ticketDraft(raw) {
     method,
     refund,
     unclear:
-      !amount || !date || !type || method === "未标注" || item === "其他",
+      noisyCurrency ||
+      !amount ||
+      !date ||
+      !type ||
+      method === "未标注" ||
+      item === "其他",
   };
 }
