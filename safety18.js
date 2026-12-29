@@ -1,4 +1,4 @@
-import { check, checkedMonths, validate } from "./ledger.js";
+import { check, checkedMonths, kinds, validate } from "./ledger.js";
 import { btn, esc, field, line, today } from "./ui.js";
 import { checkLinks } from "./business.js";
 
@@ -222,6 +222,114 @@ export function renderDifferences(delta, describe) {
     panel.tabIndex = -1;
     panel.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "start" });
+  }
+  show(0);
+}
+// Only standalone, unambiguous rows may be appended in bulk. Related
+// records stay together for the existing selective restore workflow.
+export function mergePlan(local, incoming, delta) {
+  const signature = (r) =>
+    JSON.stringify([r.date, r.type, r.fen, r.method, r.item]);
+  const existing = new Set();
+  for (const r of local) if (!r.deleted) existing.add(signature(r));
+  const counts = new Map(),
+    sources = new Set();
+  for (const r of incoming) {
+    if (r.deleted) continue;
+    const key = signature(r);
+    counts.set(key, (counts.get(key) || 0) + 1);
+    if (r.parent) sources.add(r.parent);
+    if (r.refundOf) sources.add(r.refundOf);
+  }
+  const ready = [],
+    repeats = [],
+    related = [];
+  let conflicts = 0;
+  for (const [, old, r] of delta) {
+    if (!r) continue;
+    if (old) {
+      conflicts++;
+      continue;
+    }
+    if (r.deleted) continue;
+    const key = signature(r);
+    if (existing.has(key) || counts.get(key) > 1) repeats.push(r);
+    else if (
+      sources.has(r.id) ||
+      r.parent ||
+      r.refundOf ||
+      r.obligation ||
+      r.group ||
+      r.cycle ||
+      r.plan
+    )
+      related.push(r);
+    else ready.push(r);
+  }
+  return { ready, repeats, related, conflicts };
+}
+
+export function reviewMerge(plan, modal, money) {
+  const { ready, repeats, related, conflicts } = plan;
+  modal(
+    "核对补入范围",
+    '<section id="mergeReview"><p>可补入 ' +
+      ready.length +
+      " 笔 · 疑似重复 " +
+      repeats.length +
+      " 笔 · 关联待核 " +
+      related.length +
+      " 笔 · 同编号差异 " +
+      conflicts +
+      " 笔</p><p>仅补入下方标明“可补入”的新流水和票据。保留本机原账、回收站和设置。请先备份。</p>" +
+      "<p>与本机或文件内其他流水同日、同方向、同额、同渠道、同事项的，整组留待核对。关联流水也请单独勾选恢复。</p>" +
+      '<div id="mergeRows"></div><button type="button" id="mergePrev" class="text">上一页</button><button type="button" id="mergeNext" class="text">下一页</button></section>' +
+      '<button id="confirmMerge" class="primary" type="button" ' +
+      (ready.length ? "" : "disabled") +
+      ">仅补入 " +
+      ready.length +
+      " 笔</button>" +
+      btn("pick18:0", "改为手动选择恢复", "secondary") +
+      btn("close", "取消", "secondary"),
+  );
+  const target = document.querySelector("#mergeRows"),
+    prev = document.querySelector("#mergePrev"),
+    next = document.querySelector("#mergeNext");
+  const length = ready.length + repeats.length + related.length;
+  function show(start) {
+    let html =
+      length > 25
+        ? "<p>第 " +
+          (start / 25 + 1) +
+          " / " +
+          Math.ceil(length / 25) +
+          " 页</p>"
+        : "";
+    for (let i = start; i < Math.min(start + 25, length); i++) {
+      const j = i - ready.length;
+      const [label, r] =
+        j < 0
+          ? ["可补入", ready[i]]
+          : j < repeats.length
+            ? ["疑似重复", repeats[j]]
+            : ["关联待核", related[j - repeats.length]];
+      html +=
+        "<p><b>" +
+        label +
+        "</b> · " +
+        esc(
+          [r.date, r.time, kinds[r.type], r.item, r.method, money(r.fen)].join(
+            " · ",
+          ),
+        ) +
+        "</p>";
+    }
+    target.innerHTML = html;
+    prev.hidden = start === 0;
+    next.hidden = start + 25 >= length;
+    prev.onclick = () => show(start - 25);
+    next.onclick = () => show(start + 25);
+    target.closest("dialog").scrollTop = 0;
   }
   show(0);
 }

@@ -14,6 +14,8 @@ import {
   monthPage,
   pickRows,
   renderDifferences,
+  mergePlan,
+  reviewMerge,
   markChanges,
   proofText,
   checkSpace,
@@ -1276,7 +1278,7 @@ function previewBook(data, settings = null, fromFile = false) {
           " 份），会覆盖本机私人空间。"
         : "仅恢复账目和回收站，清空现有日结。") +
       "</p>" +
-      (fromFile && delta.some(([k]) => k === "新增")
+      (fromFile && delta.some(([k, , r]) => k === "新增" && !r.deleted)
         ? btn("merge16", "仅补入本机没有的流水", "secondary")
         : "") +
       (delta.some(([, , row]) => row)
@@ -1839,36 +1841,35 @@ async function action(key) {
     case "import":
       return transfer(a === "export");
     case "merge16": {
-      check(preview && importingFile && !book.hide);
-      const fresh = preview.filter((x) => !idx.byId.has(x.id) && !x.deleted);
-      const conflicts = compare(book.records, preview).filter(
-        ([, a, b]) => a && b,
-      );
-      check(fresh.length, "没有可补入的有效流水");
-      const existing = new Set(
-        rows.map((x) =>
-          JSON.stringify([x.date, x.type, x.fen, x.method, x.item]),
-        ),
-      );
-      const risky = fresh.filter((x) =>
-        existing.has(JSON.stringify([x.date, x.type, x.fen, x.method, x.item])),
-      );
       check(
-        !risky.length,
-        "新增编号中存在同日同额同项同渠道记录，请人工核对后再处理",
+        preview &&
+          importingFile &&
+          !book.hide &&
+          restorePlan?.revision === book.revision,
       );
-      if (
-        !confirm(
-          "仅补入 " +
-            fresh.length +
-            " 笔。保留本机全部原账，忽略 " +
-            conflicts.length +
-            " 个同编号差异，不同步设置、回收站和私人信息。请先留好双方备份。",
-        )
-      )
-        return;
-      await save({ records: [...book.records, ...fresh] });
-      return finish("已补入新流水，请复核日结");
+      const plan = mergePlan(book.records, preview, restorePlan.delta);
+      reviewMerge(plan, modal, money);
+      const button = $("#confirmMerge");
+      button.onclick = () =>
+        run(async () => {
+          check(
+            button.isConnected &&
+              plan.ready.length &&
+              restorePlan?.revision === book.revision,
+            "账本已变化，请重新打开备份",
+          );
+          if (
+            !confirm(
+              "只补入 " +
+                plan.ready.length +
+                " 笔新流水及其票据，保留本机原账。确认继续？",
+            )
+          )
+            return;
+          await save({ records: [...book.records, ...plan.ready] });
+          finish("已补入 " + plan.ready.length + " 笔，请复核日结");
+        });
+      return;
     }
     case "replace":
       check(preview, "请重新选择文件");
@@ -2628,7 +2629,7 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 交班现金核对</h3><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
+          " · 备份补入核对</h3><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
           (profile.workMode
             ? ""
             : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
