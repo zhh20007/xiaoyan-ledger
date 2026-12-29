@@ -134,12 +134,27 @@ function currentRecord() {
     r.onerror = () => reject(r.error);
   });
 }
+async function offerQuick(form) {
+  if (!linked || !access?.quickSupported()) return;
+  const binding = await access.quickBinding().catch(() => null);
+  if (!binding || !form.isConnected) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Face ID / 通行密钥解锁";
+  button.onclick = () =>
+    run(async () => {
+      const pass = await access.quickPass(binding);
+      if (form.isConnected && !document.hidden) await submit(form, pass);
+    });
+  form.querySelector("label").before(button);
+}
 function cover() {
   if (!box) return;
   document.querySelectorAll("audio").forEach((audio) => audio.pause());
   document.body.classList.add("covered");
   curtain.innerHTML = `<form id="resume"><h2>信箱已遮挡</h2>${key ? password(linked ? "主密码" : admin ? "管理密码" : "信箱密码") : "<p>未开启本机加密，任何人均可继续查看。</p>"}<p role="alert"></p><button class="primary">${key ? "解锁信箱" : "继续查看"}</button></form>${admin ? "" : '<a href="' + backToBook + '">返回账本</a>'}`;
   if (!curtain.open) curtain.showModal();
+  if (key) offerQuick(curtain.querySelector("form"));
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -202,6 +217,7 @@ async function start() {
       field.placeholder = "主密码";
       field.parentElement.firstChild.textContent = "本机主密码";
     }
+    if (linked) offerQuick(app.querySelector("#unlock"));
     if (embedded && linked)
       window.frameElement.dispatchEvent(new Event("mail-ready"));
     return;
@@ -438,10 +454,11 @@ async function action(a) {
       return;
   }
 }
-async function submit(form) {
+async function submit(form, quickSecret) {
   const values = new FormData(form),
     get = (n) => values.get(n),
     secret =
+      quickSecret ||
       get("secret") ||
       (form.id === "exchange"
         ? access?.pair21()
@@ -502,7 +519,7 @@ async function submit(form) {
       ensure(secret === get("again"), "两次输入不一致");
       await access.rotate21(get("old"), secret);
       dialog.close();
-      notify("主密码已更新，请重新备份");
+      notify("主密码已更新，请重新备份。快速解锁需重新开启");
       return;
     }
     if (!access?.configured21()) {

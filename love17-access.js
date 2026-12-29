@@ -133,7 +133,7 @@ export async function enter21(pass) {
   known21 = true;
   return next.material;
 }
-async function write21(value, pass, expected, notify) {
+async function write21(value, pass, expected, notify, keepQuick = false) {
   newPassword(pass);
   const encrypted = await seal(value, await derive(pass), purpose21);
   const proof = await open(encrypted, pass, purpose21);
@@ -148,7 +148,7 @@ async function write21(value, pass, expected, notify) {
       row?.revision === expected && !!row === !!expected,
       "另一页已更改主密码，请重新打开",
     );
-    return { revision, value: data };
+    return { revision, value: data, quick: keepQuick ? row?.quick : undefined };
   });
   revision21 = revision;
   known21 = true;
@@ -182,6 +182,7 @@ export async function rotate21(old, pass, minutes) {
     pass,
     current.revision,
     true,
+    old === pass,
   );
 }
 export async function rememberPair21(exchange) {
@@ -191,7 +192,7 @@ export async function rememberPair21(exchange) {
     "请使用与主密码不同的配对码，不要将主密码告诉对方",
   );
   const { material, minutes, pass, revision } = live21;
-  await write21({ material, minutes, exchange }, pass, revision, false);
+  await write21({ material, minutes, exchange }, pass, revision, false, true);
 }
 export async function outputKey21(input, confirm) {
   const pass = input || fileKey21();
@@ -276,4 +277,149 @@ export async function exchangeCode21(input, useMaster = false) {
     ensure(!same, "请勿用主密码分享。请选择已配对，或输入单独的配对码");
   }
   return input;
+}
+
+// WebAuthn PRF is a second, local way to open the existing password envelope.
+// Neither the PRF output nor a plaintext password is persisted.
+export function quickSupported() {
+  return !!(
+    globalThis.isSecureContext &&
+    globalThis.PublicKeyCredential &&
+    navigator.credentials?.create &&
+    navigator.credentials?.get
+  );
+}
+export async function quickBinding() {
+  return (await vault21())?.quick;
+}
+const randomBytes = (length) => crypto.getRandomValues(new Uint8Array(length));
+const quickError = "快速解锁未完成，请重试或使用主密码";
+async function deviceKey(binding) {
+  try {
+    const response = await navigator.credentials.get({
+      publicKey: {
+        challenge: randomBytes(32),
+        timeout: 60000,
+        userVerification: "required",
+        allowCredentials: [{ type: "public-key", id: binding.id }],
+        extensions: { prf: { eval: { first: binding.salt } } },
+      },
+    });
+    const result = response?.getClientExtensionResults().prf?.results?.first;
+    const id = new Uint8Array(response.rawId);
+    const flags = new Uint8Array(response.response.authenticatorData)[32];
+    ensure(
+      (flags & 5) === 5 &&
+        id.length === binding.id.length &&
+        id.every((b, i) => b === binding.id[i]) &&
+        result?.byteLength === 32,
+      quickError,
+    );
+    return await crypto.subtle.importKey("raw", result, "AES-GCM", false, [
+      "encrypt",
+      "decrypt",
+    ]);
+  } catch {
+    throw Error(quickError);
+  }
+}
+function cipher(binding) {
+  return { name: "AES-GCM", iv: binding.iv, additionalData: binding.id };
+}
+async function recover(binding, key) {
+  const bytes = await crypto.subtle.decrypt(cipher(binding), key, binding.data);
+  return new TextDecoder("utf-8", { ignoreBOM: true, fatal: true }).decode(
+    bytes,
+  );
+}
+export async function quickPassword(pass) {
+  const valid = await verify21(pass);
+  ensure(
+    live21 && valid.revision === revision21 && live21.pass === pass,
+    "请重新打开账本",
+  );
+  return valid.revision;
+}
+export async function registerQuick(revision) {
+  ensure(live21 && revision === revision21, "请重新验证主密码");
+  let credential;
+  try {
+    credential = await navigator.credentials.create({
+      publicKey: {
+        rp: { name: "小妍账本" },
+        user: {
+          id: randomBytes(32),
+          name: "小妍账本",
+          displayName: "小妍账本",
+        },
+        challenge: randomBytes(32),
+        pubKeyCredParams: [
+          { type: "public-key", alg: -7 },
+          { type: "public-key", alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: "platform",
+          residentKey: "required",
+          userVerification: "required",
+        },
+        timeout: 60000,
+        extensions: { prf: {} },
+      },
+    });
+  } catch {
+    throw Error("未创建通行密钥，主密码仍可用");
+  }
+  ensure(
+    credential?.getClientExtensionResults().prf?.enabled,
+    "这个通行密钥不支持加密解锁，请继续用主密码",
+  );
+  return {
+    id: new Uint8Array(credential.rawId),
+    salt: randomBytes(32),
+    iv: randomBytes(12),
+  };
+}
+async function setBinding(revision, quick) {
+  const next = crypto.randomUUID();
+  await vault21((row) => {
+    ensure(
+      live21 && revision === revision21 && row?.revision === revision,
+      "账本状态已改变，请重新打开",
+    );
+    return { value: row.value, revision: next, quick };
+  });
+  revision21 = next;
+  if (live21) live21.revision = next;
+  changed21?.postMessage("changed");
+}
+export async function confirmQuick(revision, binding, form) {
+  const key = await deviceKey(binding);
+  const pass = fileKey21();
+  ensure(pass && form.isConnected && revision === revision21, quickError);
+  const data = await crypto.subtle.encrypt(
+    cipher(binding),
+    key,
+    new TextEncoder().encode(pass),
+  );
+  const saved = { ...binding, data };
+  ensure((await recover(saved, key)) === pass && form.isConnected, quickError);
+  await setBinding(revision, saved);
+}
+export async function disableQuick(pass) {
+  await setBinding(await quickPassword(pass), undefined);
+}
+export async function quickPass(binding) {
+  try {
+    const pass = await recover(binding, await deviceKey(binding));
+    const current = await quickBinding();
+    ensure(
+      current &&
+        current.id.length === binding.id.length &&
+        current.id.every((v, i) => v === binding.id[i]),
+      quickError,
+    );
+    return pass;
+  } catch {
+    throw Error(quickError);
+  }
 }

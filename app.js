@@ -2,6 +2,13 @@ import { houseOption21, includeHouse21, passwordField21 } from "./vault.js";
 import { version as releaseNumber } from "./version.js";
 const version = releaseNumber + " 正式版";
 import {
+  quickSupported,
+  quickBinding,
+  quickPassword,
+  registerQuick,
+  confirmQuick,
+  disableQuick,
+  quickPass,
   active21,
   begin21,
   enter21,
@@ -2330,6 +2337,30 @@ function showUnlock() {
     ) +
     '<button class="primary">解锁</button></form></section>';
   $("nav").innerHTML = "";
+  const login = $(".unlock form");
+  if (quickSupported())
+    Promise.all([linkedBook21(), quickBinding()])
+      .then(([linked, binding]) => {
+        if (!linked || !binding || !login.isConnected) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.id = "quickUnlock";
+        button.className = "primary";
+        button.textContent = "Face ID / 通行密钥解锁";
+        button.onclick = () =>
+          run(async () => {
+            const pass = await quickPass(binding);
+            if (!login.isConnected || document.hidden) return;
+            book = await unlock(pass, true);
+            render();
+            lastActivity = Date.now();
+          });
+        login.before(button);
+        $(".unlock p").textContent = "也可以使用主密码";
+        login.querySelector("button").textContent = "用密码解锁";
+        login.querySelector("button").className = "text";
+      })
+      .catch(() => {});
   $("main form").onsubmit = (e) => {
     e.preventDefault();
     const f = e.target;
@@ -2410,10 +2441,53 @@ const durationField21 = () =>
     )
     .join("") +
   "</select></label>";
+function quickSettings(disable) {
+  formPage(
+    disable ? "关闭快速解锁" : "Face ID 快速解锁",
+    (disable
+      ? "<p>两本已合并的账和小屋将恢复用主密码解锁。系统里保存的通行密钥需自行管理。</p>"
+      : "<p>在自己的设备上开启。系统也可能用指纹或锁屏密码验证。能通过系统验证的人可以打开已合并的账本和小屋。</p><p>请保留主密码，换机、改密和旧备份可能需要它。</p>") +
+      field(
+        "当前主密码",
+        "old",
+        "",
+        "password",
+        'required autocomplete="current-password"',
+      ),
+    disable ? "确认关闭" : "验证主密码",
+    async (v, form) => {
+      if (disable) {
+        await disableQuick(v.old);
+        return finish("快速解锁已关闭");
+      }
+      const revision = await quickPassword(v.old);
+      if (!form.isConnected) return;
+      formPage(
+        "创建通行密钥",
+        "<p>按系统提示保存通行密钥，再试一次解锁。取消后仍可使用主密码。</p>",
+        "创建通行密钥",
+        async (_, current) => {
+          const binding = await registerQuick(revision);
+          if (!current.isConnected) return;
+          formPage(
+            "试一次快速解锁",
+            "<p>选择刚才保存的小妍账本通行密钥，验证成功后才会开启。</p>",
+            "验证并开启",
+            async (_, finalForm) => {
+              await confirmQuick(revision, binding, finalForm);
+              finish("快速解锁已开启");
+            },
+          );
+        },
+      );
+    },
+  );
+}
 async function security(mode = "default") {
   const exists = await inspect21(),
     secured = protectedBook();
   const linked = secured && (await linkedBook21());
+  const quick = linked && (await quickBinding());
   const rotating = exists && (linked || mode === "change");
   const other = personalLedger ? "xiaoyan-ledger" : "xiaoyan-ledger-personal";
   const otherHead = await readStore21(other, "book", "current");
@@ -2461,6 +2535,14 @@ async function security(mode = "default") {
   formPage(
     rotating ? "修改主密码" : exists ? "使用已有主密码" : "设置主密码",
     "<p>账本、小屋和新备份共用本机主密码。普通记账可不加密。忘记密码无法找回，请先保存备份。</p>" +
+      (linked
+        ? quick
+          ? btn("disableQuick", "关闭 Face ID 快速解锁", "text") +
+            "<p>修改主密码后需重新开启快速解锁。</p>"
+          : quickSupported()
+            ? btn("enableQuick", "开启 Face ID 快速解锁", "text")
+            : "<p>当前浏览器不支持快速解锁，请用主密码。</p>"
+        : "<p>当前账套使用主密码加密后，可回来设置 Face ID 快速解锁。</p>") +
       (lockBook
         ? "<p>确认后加密当前账套、历史快照和草稿。另一未加密账套仍可直接打开。</p>"
         : "") +
@@ -2746,6 +2828,10 @@ async function extra(a, v, r) {
       });
     case "change21":
       return security("change");
+    case "enableQuick":
+      return quickSettings(false);
+    case "disableQuick":
+      return quickSettings(true);
     case "idle21":
       return formPage("锁定时间", durationField21(), "保存时间", async (v) => {
         await rotate21(fileKey21(), fileKey21(), +v.minutes);
@@ -2917,7 +3003,7 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 轻松记账</h3><p>主密码统一解锁，改一次就能更新本机已合并的保护。备份可一起带上小屋，旧文件仍用原密码。记账继续免费离线使用。</p><h3>20.0 · 小妍的手账</h3><p>工作页的收支报表和每个分类，都能看到微信、现金与合计。拆分收款按各自金额统计，其他渠道单独列出。</p><p>首页、流水、记账面板和工作中心换了新样子。</p>" +
+          " · 快速解锁</h3><p>已加密的账本可在「密码与安全」开启 Face ID 或通行密钥。主密码仍可备用。</p><h3>1.0.0 · 轻松记账</h3><p>主密码统一解锁，改一次就能更新本机已合并的保护。备份可一起带上小屋，旧文件仍用原密码。记账继续免费离线使用。</p><h3>20.0 · 小妍的手账</h3><p>工作页的收支报表和每个分类，都能看到微信、现金与合计。拆分收款按各自金额统计，其他渠道单独列出。</p><p>首页、流水、记账面板和工作中心换了新样子。</p>" +
           (profile.workMode || profile.hideCat
             ? ""
             : "<p>去彩蛋墙看看窗边明信片，换一枚邮戳，翻到背面读信。</p>") +

@@ -1,11 +1,11 @@
 const prefix='xy11-'+self.registration.scope+'-v16-'
-const version=prefix+'00d904d7e8c5aa'
+const version=prefix+'bad17af4ad6d50'
 const hashes={
   "180.png": "a25fd181faf0c9cc68d25f2fd7cb32ec99fb44991c7a8398b55964d11f58fd0b",
   "192.png": "185689c68483d8535cdc197961c1e4994f32f42d462dbd8e767a1c0df02efb5c",
   "512.png": "872b9868828598b513dfc62a343317be01be2befae38ad5c4b9d3732aba6a9ab",
   "analysis-worker.js": "bd0eac75df8f3af822fb2fd4e706ef7cc8b2c1193ad435c74539fa817fcf40de",
-  "app.js": "38c5c788fdf53b21e75db3a1cd041b656317868f483231c1da5853d10578b00c",
+  "app.js": "25b971ce132d3e43784ef46a27ca305f3e39856b82a5e98911d6b88bbcd2ced8",
   "app.webmanifest": "ce0ae74d67f640cd5b6feaba8203bfbec0010be6e3d512ed7848a55c382b4dfe",
   "archive16.js": "9bb8b100fdf9fd9362361a7e385c60d626b6baf36a37dcab17a06bbdcfb4faa6",
   "assistant.js": "ecc0c9d6f8564b08a32567d4e58670ca162e4c98b2781717816d4361cbd6dd30",
@@ -42,12 +42,12 @@ const hashes={
   "lib/worker.min.js": "38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842",
   "lib/zip.js": "129ecdb72c7185d65680b34f6e370fe284fb1b8b6f466657b87b697ba5361af8",
   "linen.css": "e3314cbb96510d648db9ecbd0f87ed0a4b26e5d47914730c79cf6b96af1c56c5",
-  "love17-access.js": "b19f6337a3479e91a0362fe5198ff4ea01ee708a143307c51c1af6ee7d92a17e",
+  "love17-access.js": "9dc9ae29f6ab217a2c5bcdccc0f7db461e4df1986aee020cedf2b5346de222fa",
   "love17-admin.html": "49bb5700cc7dd036c7196480cc964f88972f37089cf0ab15fe5abc18a9400fe9",
   "love17-core.js": "6dcd5e8959c0a01d11c67be93c9165ed23608230f3f9828e2d64098ad90603c2",
   "love17.css": "94a55a790cf73a2a1f99767ad870ff9d1f2492c15572297bbfda845fb6372255",
   "love17.html": "6297a0dcc4f54af0a3892f3a4c04a31880d8ccfb2c14d233bf51aa7cf2eb8b21",
-  "love17.js": "1a646d066090e90ac2f76c87234e094c70d30b083683227b0bfe68151652c13e",
+  "love17.js": "674aa2b0db1c90f7f31c65479ec191a6b36abc0a56390cdb30b57148f5962697",
   "mask.png": "e1e80f2098f08eec4c25e203ea65188858ce51f9321d91cea17036bf94037eb4",
   "momo.webp": "ae875f5dd8dd52b94d11761fe367e28ee2ccc8213bdbcc92dca233334958e826",
   "months.webp": "e5bf4623cb3dd0df4e9eec758a4e08f5d159e810fab2c89829e9075699633347",
@@ -75,7 +75,7 @@ const hashes={
   "touch.js": "66d53646b8d9ff3b623fd5a703bf115659808f3182aa92e65408d1451fac9c11",
   "ui.js": "288aab25e8febb21dd51c65769f6dd712723dcd5f15cd96d1eb00d809e9c55e3",
   "vault.js": "4ec7de41df874fc645b6bb460916a51353f0b4b2b8a7c106234c57df5e5f7260",
-  "version.js": "6f5252f6bebb7ab7c65d43f5fe94bee47065d348ac849e71b47c9e323d6fde4d",
+  "version.js": "df28b1bd09ec2302534e45679dc9e9d6caffec4e6c03193c65069c88d4179f14",
   "wall-lock.js": "8f4644af1e99c2f476d0b04782d4f93d651fa8ad4cbf9900a61d25dad31de21e",
   "wall-version.js": "dd28c6bc3ed38e64732b36315a5e08477cacabb0bad3ad27b4ead1a67e66661e",
   "wall.bin": "8d32dbea01c4f9a023be04e2ea5df7e2bf23db6f1ae375729e3bb684dde65bc0",
