@@ -722,9 +722,24 @@ export async function center(
           return append(make("班次", v.name, cents(v.n), { start: v.start }));
         },
       );
-    case "handover":
+    case "handover": {
       check(current);
-      return form(
+      let cached;
+      function figures(end) {
+        check(end > current.start, "结束时间应晚于开班");
+        if (cached?.end === end) return cached;
+        const rs = within(rows, current.start, end);
+        const expected = current.fen + cash(rs);
+        check(Number.isSafeInteger(expected), "现金合计超出范围，请核对流水");
+        cached = { end, count: rs.length, expected };
+        return cached;
+      }
+      function actual(value) {
+        const n = cents(value);
+        check(n >= 0, "实点现金不能为负数");
+        return n;
+      }
+      form(
         "交接 · " + esc(current.name),
         field(
           "结束时间，不含该分钟",
@@ -734,18 +749,17 @@ export async function center(
           "required",
         ) +
           num("实点现金") +
-          '<output id="countDetail16"></output>' +
+          '<small id="countDetail16"></small><p id="cashCheck185" role="status"></p>' +
           field("差额说明 / 待办", "note", "", "text", 'maxlength="500"'),
         "核对交班单",
         (v) => {
-          check(v.end > current.start, "结束时间应晚于开班");
-          const rs = within(rows, current.start, v.end),
-            expected = current.fen + cash(rs),
-            n = cents(v.n);
+          const { count, expected } = figures(v.end);
+          const n = actual(v.n);
+          check(Number.isSafeInteger(n - expected), "现金差额超出范围");
           check(n === expected || v.note.trim(), "请说明现金差额");
           if (
             confirm(
-              rs.length +
+              count +
                 " 笔，应有 " +
                 money(expected) +
                 "，差额 " +
@@ -760,16 +774,59 @@ export async function center(
                 source: current.id,
                 expected,
                 note: v.note,
-                count: rs.length,
+                count,
                 handoff: JSON.stringify(handoverSummary(rows, ops, v.end)),
                 detail:
                   $("#countDetail16")?.dataset.total === String(n)
-                    ? $("#countDetail16").textContent
+                    ? $("#countDetail16").dataset.detail
                     : "",
               }),
             );
         },
       );
+      const sheet = $("#sheet");
+      const panel = $("#cashCheck185");
+      const detail = $("#countDetail16");
+      function refresh() {
+        let n;
+        const value = sheet.elements.namedItem("n").value;
+        try {
+          if (value) n = actual(value);
+          const { count, expected } = figures(
+            sheet.elements.namedItem("end").value,
+          );
+          const difference = n - expected;
+          if (n !== undefined)
+            check(Number.isSafeInteger(difference), "现金差额超出范围");
+          panel.textContent =
+            count +
+            " 笔 · 备用金 " +
+            money(current.fen) +
+            " · 应有 " +
+            money(expected) +
+            " · " +
+            (n === undefined
+              ? "请填写实点现金"
+              : difference === 0
+                ? "已对平"
+                : (difference > 0 ? "多 " : "少 ") +
+                  money(Math.abs(difference)) +
+                  "，请填写差额说明");
+        } catch (error) {
+          panel.textContent = error.message;
+        }
+        if (detail.dataset.detail)
+          detail.textContent =
+            detail.dataset.total === String(n)
+              ? detail.dataset.detail
+              : "实点已改，原点钞明细不随单保存";
+      }
+      sheet.oninput = (event) => {
+        if (event.target.name === "end" || event.target.name === "n") refresh();
+      };
+      refresh();
+      return;
+    }
     case "summary": {
       const rs = within(rows, o.start, o.end),
         base = ops.find((x) => x.id === o.source),
@@ -841,11 +898,14 @@ export async function center(
           $("#sheet [name=n]").value = amount(total);
           const output = $("#countDetail16");
           output.dataset.total = String(total);
-          output.textContent =
+          output.dataset.detail =
             units
               .filter((n) => Number(v["c" + n]))
               .map((n) => amount(n) + " 元 × " + Number(v["c" + n]))
               .join("、") || "现金为零";
+          $("#sheet [name=n]").dispatchEvent(
+            new Event("input", { bubbles: true }),
+          );
         },
       );
       function count(f) {
