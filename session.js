@@ -61,7 +61,8 @@ export function recordChanges(book, change, reason, replacing) {
       reason: change.reason16 || "",
     });
   }
-  for (const r of old.values()) changes.push({ label: "清理记录", at });
+  for (const r of old.values())
+    changes.push({ label: "清理记录", at, reason: change.reason16 || "" });
   return [...changes, ...log].slice(0, 2000);
 }
 export function logView(log = []) {
@@ -75,6 +76,7 @@ export function logView(log = []) {
           esc(e.label) +
           "</b> " +
           esc(e.item || "") +
+          (e.reason ? "<br>更正原因 · " + esc(e.reason) : "") +
           "</p>",
       )
       .join("") || "<p>从 14.0 开始记录操作。</p>"

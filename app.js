@@ -21,7 +21,7 @@ import {
   checkSpace,
 } from "./safety18.js";
 import { center, landing } from "./center.js";
-import { checkLinks, changeReason } from "./business.js";
+import { checkLinks, affectedClosings } from "./business.js";
 import { windowList } from "./window.js";
 let paged = false;
 import { trace } from "./assistant.js";
@@ -1150,15 +1150,21 @@ async function save(change, replacing = false, reason = null) {
     if (closes !== profile.closes)
       change.profile = { ...(change.profile || profile), closes };
     audit = authorizeMonths(book, profile, change);
-    if (
-      !audit &&
-      profile.ops?.find((x) => x.kind === "设置")?.guard &&
-      changeReason(book.records, change.records, profile.closes)
-    ) {
-      change.reason16 = prompt(
-        "这笔变更会影响已结账记录。请写明更正原因",
-      )?.trim();
-      check(change.reason16, "未填写原因，已取消更正");
+    if (!audit && profile.ops?.find((x) => x.kind === "设置")?.guard) {
+      const days = affectedClosings(profile.closes, closes);
+      if (days.length) {
+        change.reason16 = prompt(
+          "从 " +
+            days[0] +
+            " 起共 " +
+            days.length +
+            " 天的日结需要复核。请填写更正原因（最多 120 字）",
+        )?.trim();
+        check(
+          change.reason16 && change.reason16.length <= 120,
+          "请填写 1 到 120 字的更正原因，原账未改动",
+        );
+      }
     }
   } else audit = authorizeMonths(book, profile, change);
   if (change.profile) change.profile = checkedProfile(change.profile);
@@ -2629,7 +2635,7 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 单笔历史恢复</h3><p>在变更与关联里勾选要找回的字段。恢复旧备注可以保留现有金额、渠道和票据。</p><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
+          " · 日结更正保护</h3><p>开启日结保护后，补记旧账或调整拆分渠道会提示哪些日结需要复核。更正原因可在操作历史查看。</p><p>在变更与关联里勾选要找回的字段。恢复旧备注可以保留现有金额、渠道和票据。</p><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
           (profile.workMode
             ? ""
             : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +

@@ -170,18 +170,13 @@ export function within(rows, from, to) {
     return t >= from && t < to;
   });
 }
-export function changeReason(before, after, closes) {
-  if (!Object.keys(closes).length) return false;
-  const old = new Map(before.map((r) => [r.id, r]));
-  return after.some((r) => {
-    const prev = old.get(r.id);
-    return (
-      prev &&
-      prev !== r &&
-      (closes[prev.date] || closes[r.date]) &&
-      ["date", "type", "fen", "method", "deleted"].some((k) => prev[k] !== r[k])
-    );
-  });
+export function affectedClosings(previous, next) {
+  // staleFrom retains earlier days and creates a new object for every
+  // affected day, even if it already needed to be checked.
+  if (previous === next) return [];
+  return Object.keys(next)
+    .filter((day) => previous[day] !== next[day])
+    .sort();
 }
 export function period(o, date) {
   if (date < o.date) return "";
