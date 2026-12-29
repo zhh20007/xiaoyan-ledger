@@ -474,7 +474,9 @@ export function desk({
               esc(e.item) +
               "<small>" +
               (e.ambiguous
-                ? "多笔候选，需人工核对"
+                ? e.candidates?.length
+                  ? "候选有歧义，需人工核对"
+                  : "未配对，需人工核对"
                 : e.matched
                   ? "可能已记"
                   : "可能漏记") +

@@ -135,6 +135,81 @@ export function billSnapshot(entries) {
   );
   return snapshot.length <= 120000 ? snapshot : "";
 }
+// Allocate individual channel payments after parsing the entire file. A
+// weak early line must not consume a later line's reference or time match.
+function assignPayments(payments, entries) {
+  const slots = payments.map((row) => ({ row }));
+  const byRef = new Map(),
+    byTime = new Map(),
+    byItem = new Map();
+  function index(map, key, slot) {
+    if (!key) return;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(slot);
+  }
+  for (const slot of slots) {
+    index(byRef, slot.row.reference, slot);
+    index(byTime, slot.row.time?.slice(0, 5), slot);
+    index(byItem, slot.row.item, slot);
+  }
+  const itemGroups = new Map();
+  function narrow(pool, item) {
+    if (pool.length === 1) return pool;
+    if (!itemGroups.has(pool)) {
+      const map = new Map();
+      for (const slot of pool) index(map, slot.row.item, slot);
+      itemGroups.set(pool, map);
+    }
+    return itemGroups.get(pool).get(item) || pool;
+  }
+  const pending = entries.map((entry) => {
+    const exact = byRef.get(entry.reference);
+    const minute = byTime.get(entry.time);
+    const same = byItem.get(entry.item);
+    const base = exact || minute;
+    const pool = base ? narrow(base, entry.item) : same || slots;
+    const rank = exact ? 3 : minute ? 2 : same ? 1 : 0;
+    return {
+      entry,
+      rank,
+      pool,
+      priority: rank * 2 + Number(pool !== base && !!base),
+    };
+  });
+  pending.sort((a, b) => b.priority - a.priority);
+  // Each bucket advances past consumed payments. Keep all matching slots
+  // internally even when the UI displays only the first five candidates.
+  const cursors = new Map();
+  let left = slots.length;
+  for (const { entry, rank, pool } of pending) {
+    let start = cursors.get(pool) || 0;
+    while (start < pool.length && pool[start].owner) start++;
+    cursors.set(pool, start);
+    const available = [];
+    for (let i = start; i < pool.length && available.length < 5; i++) {
+      const slot = pool[i];
+      if (!slot.owner) available.push(slot);
+    }
+    if (!available.length) {
+      entry.ambiguous = true;
+      entry.evidence = "候选已被其他明细占用，请核对重复或漏记";
+      if (pool.length === 1 && pool[0].rank === rank)
+        pool[0].owner.ambiguous = true;
+      continue;
+    }
+    const chosen = available[0];
+    chosen.owner = entry;
+    chosen.rank = rank;
+    left--;
+    entry.matched = true;
+    entry.candidates = available.map((s) => s.row.id);
+    entry.ambiguous = available.length > 1;
+    entry.evidence =
+      (rank === 3 ? "编号相同" : rank === 2 ? "同一分钟" : "日期和金额相同") +
+      (chosen.row.item === entry.item ? " · 事项相同" : "");
+  }
+  return left;
+}
 export function matchBills(table, method, rows) {
   const start = table.findIndex(
     (row) =>
@@ -149,9 +224,10 @@ export function matchBills(table, method, rows) {
   const h = table[start];
   const days = new Map(),
     candidates = new Map(),
-    existing = new Map(),
+    groups = new Map(),
     key = (date, type, fen) => [date, type, fen].join("|");
-  for (const r of rows)
+  for (const r of rows) {
+    if (r.deleted) continue;
     for (const p of r.split.length ? r.split : [r])
       if (p.method === method) {
         const k = key(
@@ -164,8 +240,8 @@ export function matchBills(table, method, rows) {
         days.get(dayKey).push([Math.abs(p.fen), r.id]);
         if (!candidates.has(k)) candidates.set(k, []);
         candidates.get(k).push(r);
-        existing.set(k, (existing.get(k) || 0) + 1);
       }
+  }
   const entries = [],
     skipped = [];
   for (const [i, row] of table.slice(start + 1).entries()) {
@@ -216,41 +292,21 @@ export function matchBills(table, method, rows) {
     }
     const type = direction === "收入" ? "income" : "expense",
       k = key(date, type, fen),
-      n = existing.get(k) || 0;
-    if (n) existing.set(k, n - 1);
-    const list = candidates.get(k) || [],
-      time = parts[4]?.padStart(5, "0") || "",
       reference = get(/^(交易单号|交易订单号|商户单号|交易号)$/)
         .trim()
         .slice(0, 100);
-    const exact = reference
-      ? list.filter((r) => r.reference === reference)
-      : [];
-    const sameTime = time
-      ? list.filter((r) => r.time?.slice(0, 5) === time)
-      : [];
-    const base = exact.length ? exact : sameTime.length ? sameTime : list;
-    const similar = base.filter((r) => r.item === item);
-    const best = similar.length ? similar : base;
-    const evidence = exact.length
-      ? "编号相同"
-      : sameTime.length
-        ? "同一分钟"
-        : list.length
-          ? "仅日期和金额相同"
-          : "";
     entries.push({
       reference,
-      evidence: evidence + (similar.length ? " · 事项相同" : ""),
-      candidates: best.slice(0, 5).map((r) => r.id),
-      ambiguous: best.length > 1,
+      evidence: "",
+      candidates: [],
+      ambiguous: false,
       date,
       type,
       method,
       amount: (fen / 100).toFixed(2),
       time: parts[4]?.padStart(5, "0") || "",
       item,
-      matched: n > 0,
+      matched: false,
       line:
         method +
         " · " +
@@ -261,11 +317,19 @@ export function matchBills(table, method, rows) {
         (fen / 100).toFixed(2) +
         " 元",
     });
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(entries.at(-1));
+  }
+  const unmatched = [];
+  for (const [k, list] of candidates) {
+    const group = groups.get(k);
+    const left = group ? assignPayments(list, group) : list.length;
+    if (left) unmatched.push([...k.split("|"), left]);
   }
   // A pair is only a lead. Never consume a pair as a confirmed match.
   let remainingChecks = 200000;
   for (const e of entries) {
-    if (e.candidates.length || remainingChecks <= 0) continue;
+    if (e.matched || e.ambiguous || remainingChecks <= 0) continue;
     const wanted = cents(e.amount),
       seen = new Map();
     for (const [n, id] of days.get(e.date + "|" + e.type) || []) {
@@ -280,21 +344,10 @@ export function matchBills(table, method, rows) {
       seen.set(n, id);
     }
   }
-  const assigned = new Map();
-  for (const e of entries)
-    if (e.candidates.length === 1) {
-      const other = assigned.get(e.candidates[0]);
-      if (other) {
-        other.ambiguous = e.ambiguous = true;
-      }
-      assigned.set(e.candidates[0], e);
-    }
   check(entries.length + skipped.length <= 10000, "账单过长，请按月分批导入");
   return {
     entries,
     skipped,
-    unmatched: [...existing]
-      .map(([k, n]) => [...k.split("|"), n])
-      .filter((x) => x[3] > 0),
+    unmatched,
   };
 }
