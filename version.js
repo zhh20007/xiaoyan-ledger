@@ -1,2 +1,2 @@
-export const version = "19.2";
+export const version = "20.0";
 export const billProgressLimit = 500;

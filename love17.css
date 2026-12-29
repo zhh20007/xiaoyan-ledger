@@ -292,3 +292,84 @@ header a {
   background: #fffdf8;
   border-radius: 14px;
 }
+
+/* The same warm stationery as the main book, without extra motion. */
+:root {
+  --rose: #9a3e55;
+  background: #fff9f6;
+  color: #482f35;
+}
+body {
+  background: radial-gradient(ellipse at 90% 0, #ffe8df, transparent 420px);
+  padding-bottom: calc(56px + env(safe-area-inset-bottom));
+}
+header {
+  margin-bottom: 16px;
+  font-weight: 550;
+}
+section,
+article,
+dialog {
+  border: 1px solid #f4e6e2;
+  background: #fffefe;
+  box-shadow: 0 6px 22px #693a3910;
+  border-radius: 22px;
+}
+.hero {
+  background: linear-gradient(120deg, #ffefeb, #fff9f5);
+  border: 1px solid #f2d8d2;
+  position: relative;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 25px);
+  top: -5px;
+  width: 50px;
+  height: 11px;
+  transform: rotate(-4deg);
+  background: repeating-linear-gradient(
+    110deg,
+    #ffc9bb,
+    #ffc9bb 6px,
+    #ffede2 6px,
+    #ffede2 11px
+  );
+}
+.hero h1 {
+  font-family: inherit;
+  font-size: 1.5rem;
+  letter-spacing: 0.025em;
+}
+.hero > .cat {
+  filter: drop-shadow(0 3px 4px #b378732b);
+}
+nav {
+  border-radius: 18px;
+  background: #f8eae7;
+  gap: 3px;
+  padding: 4px;
+}
+nav .active {
+  background: white;
+  color: var(--rose);
+  box-shadow: 0 2px 6px #79483b12;
+  border-radius: 14px;
+}
+.modes button {
+  border-radius: 14px;
+  background: #fff3ef;
+  border-color: #f5e6e0;
+}
+.modes button:nth-child(3n + 2) {
+  background: #ebf6f0;
+  border-color: #dfefe7;
+}
+article .letter {
+  line-height: 1.9;
+  letter-spacing: 0.025em;
+}
+article .line {
+  border-bottom: 1px dashed #ebdad3;
+  padding-bottom: 12px;
+}

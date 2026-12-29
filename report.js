@@ -1,5 +1,107 @@
-import { totals } from "./ledger.js";
+import { totals, kinds, check } from "./ledger.js";
+import { esc } from "./ui.js";
 import { reconcile } from "./tools.js";
+
+// In fen, in display order: WeChat, cash, other channels, total.
+export function channelReport(rows) {
+  const empty = () => [0, 0, 0, 0];
+  const summary = { income: empty(), expense: empty(), deposit: empty() };
+  const groups = new Map();
+  const wechat = new Set(["微信", "微信支付", "微信收款", "微信转账"]);
+  let other = false;
+  for (const r of rows) {
+    if (r.deleted) continue;
+    const key = r.type + ":" + r.item;
+    if (!groups.has(key))
+      groups.set(key, { type: r.type, item: r.item, values: empty() });
+    const balances = [summary[r.type], groups.get(key).values];
+    for (const part of r.split.length ? r.split : [r]) {
+      const method = part.method.trim();
+      const channel = wechat.has(method) ? 0 : method === "现金" ? 1 : 2;
+      if (channel === 2) other = true;
+      for (const values of balances) {
+        values[channel] += part.fen;
+        values[3] += part.fen;
+        check(
+          Number.isSafeInteger(values[channel]) &&
+            Number.isSafeInteger(values[3]),
+          "渠道合计超出范围",
+        );
+      }
+    }
+  }
+  summary.flow = summary.income.map(
+    (n, i) => n - summary.expense[i] + summary.deposit[i],
+  );
+  check(summary.flow.every(Number.isSafeInteger), "净流入超出范围");
+  const categories = [...groups.values()].sort(
+    (a, b) => Math.abs(b.values[3]) - Math.abs(a.values[3]),
+  );
+  return { summary, categories, other };
+}
+
+export function channelView(report, money, grouped = false) {
+  const { summary, categories, other } = report;
+  const cols = other ? [0, 1, 2, 3] : [0, 1, 3];
+  const labels = ["微信", "现金", "其他", "合计"];
+  const entries = grouped
+    ? categories
+    : Object.entries(summary).map(([type, values]) => ({ type, values }));
+  if (!entries.length) return "<p>记下第一笔，就能看到分类占比啦。</p>";
+  const max = Math.abs(categories[0]?.values[3] || 1);
+  const wide = entries.some(({ values }) =>
+    values.some((v) => money(v).length > (other ? 7 : 8)),
+  );
+  const heading = cols.map((i) => "<span>" + labels[i] + "</span>").join("");
+  return (
+    '<div class="channels20' +
+    (other ? " hasOther" : "") +
+    (wide ? " wideAmounts" : "") +
+    (grouped ? " byItem" : "") +
+    '">' +
+    '<div class="channelHead"><span>' +
+    (grouped ? "分类" : "收付") +
+    "</span>" +
+    heading +
+    "</div>" +
+    entries
+      .map(({ type, item, values }) => {
+        const name =
+          type === "flow"
+            ? "实际净流入"
+            : kinds[type] + (!grouped && type === "deposit" ? "净额" : "");
+        return (
+          '<div class="channelRow" data-kind="' +
+          type +
+          '"><strong>' +
+          (grouped ? "<small>" + name + "</small>" + esc(item) : name) +
+          "</strong>" +
+          cols
+            .map(
+              (i) =>
+                '<span class="' +
+                (i === 3 ? type : "") +
+                '"><small>' +
+                labels[i] +
+                "</small><b>" +
+                money(values[i]) +
+                "</b></span>",
+            )
+            .join("") +
+          (grouped
+            ? '<div class="track"><div class="' +
+              type +
+              '" style="width:' +
+              Math.abs(values[3] / max) * 100 +
+              '%"></div></div>'
+            : "") +
+          "</div>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
 export function trends(rs, period, date, shift, money) {
   const d = new Date(date + "T12:00:00"),
     start = shift(date, -((d.getDay() + 6) % 7)),

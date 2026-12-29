@@ -181,7 +181,7 @@ import {
 } from "./storage.js";
 import { checkedProfile, ensureBackupFits } from "./ledger.js";
 import { calculate, due, indexRows, excel } from "./tools.js";
-import { trends, card } from "./report.js";
+import { trends, card, channelReport, channelView } from "./report.js";
 import {
   cat,
   dates,
@@ -665,17 +665,15 @@ function report() {
       ? start + " 至 " + shift(start, 6)
       : date.slice(0, { 日: 10, 月: 7, 年: 4 }[period]);
   const t = totals(rs);
-  const group = new Map();
-  for (const r of rs) {
-    const key = kinds[r.type] + " · " + r.item;
-    group.set(key, (group.get(key) || 0) + r.fen);
-  }
-  const sorted = [...group].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  const channels = book.hide ? null : channelReport(rs);
   return (
     heading("收支报表", btn("date", date + " " + I["calendar-days"], "text")) +
     (book.hide
       ? ""
       : '<div class="launch155">' +
+        (classic
+          ? ""
+          : btn("hub:main", I["book-heart"] + "<span>工作中心</span>")) +
         btn(
           "insight:month",
           I.sparkles + "<span>月度总结<small>对比与波动</small></span>",
@@ -696,7 +694,7 @@ function report() {
     ' 笔</p><div class="total">结余 <b>¥ ' +
     money(t.net) +
     "</b></div>" +
-    summary(t) +
+    (channels && rs.length ? channelView(channels, money) : summary(t)) +
     (book.hide
       ? ""
       : '<div class="exports">' +
@@ -706,7 +704,7 @@ function report() {
     "</section>" +
     (book.hide
       ? ""
-      : "<section>" +
+      : '<section class="reportTools20">' +
         line("deskReport:1", "calendar-days", "一键生成月报", month()) +
         line(
           "deskReports",
@@ -724,25 +722,8 @@ function report() {
     (book.hide || !rs.length ? "" : trends(rs, period, date, shift, money)) +
     (book.hide
       ? ""
-      : "<section><h2>分类汇总</h2>" +
-        (sorted
-          .map(
-            ([k, n]) =>
-              '<p class="spread">' +
-              esc(k) +
-              "<b>" +
-              money(n) +
-              '</b></p><div class="track"><div class="' +
-              (k.startsWith("收入")
-                ? "income"
-                : k.startsWith("支出")
-                  ? "expense"
-                  : "deposit") +
-              '" style="width:' +
-              (book.hide ? 100 : Math.abs(n / (sorted[0][1] || 1)) * 100) +
-              '%"></div></div>',
-          )
-          .join("") || "<p>记下第一笔，就能看到分类占比啦。</p>") +
+      : '<section class="category20"><h2>分类汇总</h2>' +
+        channelView(channels, money, true) +
         "</section>")
   );
 }
@@ -787,7 +768,7 @@ function mine() {
             I["chevron-right"],
           "profile",
         )) +
-    "<section>" +
+    '<section class="mineGroup20"><h2>日常与偏好</h2>' +
     line(
       "custom15",
       "book-heart",
@@ -807,6 +788,7 @@ function mine() {
     (!profile.workMode && !book.hide && !profile.hideCat
       ? line("love18", "heart", "两个人的小屋", "收信、回信与共同愿望")
       : "") +
+    '</section><section class="mineGroup20"><h2>账本安全</h2>' +
     line("vault15", "shield-check", "数据保险箱", "分卷、增量备份与试恢复") +
     line(
       "security",
@@ -835,7 +817,7 @@ function mine() {
       book.hide ? "已隐藏" : health(),
     ) +
     "</section>" +
-    "<section>" +
+    '<section class="mineGroup20"><h2>文件与恢复</h2>' +
     line(
       "export",
       "download",
@@ -858,7 +840,7 @@ function mine() {
       "回收站",
       book.records.length - rows.length + " 笔",
     ) +
-    "</section><section>" +
+    '</section><section class="mineGroup20"><h2>显示与模式</h2>' +
     line(
       "theme",
       "palette",
@@ -881,6 +863,7 @@ function mine() {
       profile.workMode ? "退出工作模式" : "开启工作模式",
       "切换首页与私人入口",
     ) +
+    '</section><section class="mineGroup20"><h2>更多设置</h2>' +
     (profile.workMode
       ? ""
       : line("world", "heart", "小妍的彩蛋墙", "礼物、心情和猫猫小屋") +
@@ -943,8 +926,8 @@ function render() {
         ],
         { duration: 180 },
       );
-    main.dataset.page = page;
   }
+  main.dataset.page = page;
   main.className = page === 0 ? "home" : "";
   unmountBalance?.();
   unmountBalance = null;
@@ -975,7 +958,7 @@ function render() {
         );
       }
     }
-    if (page === 2 || page === 3)
+    if (page === 3)
       main.firstElementChild?.insertAdjacentHTML(
         "afterend",
         line(
@@ -1060,6 +1043,7 @@ function render() {
         btn("page:" + i, I[symbols[i]] + p, page === i ? "current" : ""),
     )
     .join("");
+  $("nav .current")?.setAttribute("aria-current", "page");
   applyComfort(profile);
   checkOpening();
 }
@@ -2643,7 +2627,11 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 票据金额核对</h3><p>识别实付和实收金额时会提示核对货币符号前的杂字。页码、金额冲突和未支付票据请手动核实。</p><p>在收工检查或数据保险箱中查看自上次文件核对后变动的流水，含回收站和票据标记。仅记录保存日期不会清空清单。</p><p>先写了一半又来一笔收款？新账可直接保存，原草稿留在工作中心。多窗口续写、批量识票或改密码时，会核对草稿有没有变化。</p><p>多笔金额相同时，先核对编号、时间和事项，再处理只有金额的记录。候选冲突时请对照原账。</p><p>开启日结保护后，补记旧账或调整拆分渠道会提示哪些日结需要复核。更正原因可在操作历史查看。</p><p>在变更与关联里勾选要找回的字段。恢复旧备注可以保留现有金额、渠道和票据。</p><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
+          " · 小妍的手账</h3><p>工作页的收支报表和每个分类，都能看到微信、现金与合计。拆分收款按各自金额统计，其他渠道单独列出。</p><p>首页、流水、记账面板和工作中心换了新样子。</p>" +
+          (profile.workMode || profile.hideCat
+            ? ""
+            : "<p>去彩蛋墙看看窗边明信片，换一枚邮戳，翻到背面读信。</p>") +
+          "<h3>19.2 · 票据金额核对</h3><p>识别实付和实收金额时会提示核对货币符号前的杂字。页码、金额冲突和未支付票据请手动核实。</p><p>在收工检查或数据保险箱中查看自上次文件核对后变动的流水，含回收站和票据标记。仅记录保存日期不会清空清单。</p><p>先写了一半又来一笔收款？新账可直接保存，原草稿留在工作中心。多窗口续写、批量识票或改密码时，会核对草稿有没有变化。</p><p>多笔金额相同时，先核对编号、时间和事项，再处理只有金额的记录。候选冲突时请对照原账。</p><p>开启日结保护后，补记旧账或调整拆分渠道会提示哪些日结需要复核。更正原因可在操作历史查看。</p><p>在变更与关联里勾选要找回的字段。恢复旧备注可以保留现有金额、渠道和票据。</p><p>备份里有疑似重复时，可先补入其他独立流水。关联记录和同编号差异另行核对。</p><p>输入实点现金即可看到多出或短少的金额。改动结束时间后自动重算，手改实点不带入不符的点钞明细。</p><p>保存并继续时分开显示本轮收入、支出和暂收。可一键填入上笔金额，上一笔拆分收款后请重新选择渠道。</p><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
           (profile.workMode
             ? ""
             : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +

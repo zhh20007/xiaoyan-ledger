@@ -8,7 +8,7 @@ import {
 } from "./handover18.js";
 import { keepsake } from "./keepsake.js";
 import { archive, askLedger, desktop } from "./archive16.js";
-import { today, btn, esc, field, line, amount, shift, $ } from "./ui.js";
+import { today, btn, esc, field, line, amount, shift, $, glyph } from "./ui.js";
 import { totals, check, cents, kinds, validate } from "./ledger.js";
 import { reconcile, excel } from "./tools.js";
 import {
@@ -21,6 +21,19 @@ import {
 const draftPreviews = new WeakMap();
 import { available, combination, period, within } from "./business.js";
 import { balanced, deposits, warnings } from "./work.js";
+function workGroup(title, items) {
+  return (
+    "<h3>" +
+    title +
+    '</h3><div class="grid16">' +
+    items
+      .map(([key, name, icon]) =>
+        btn("hub:" + key, glyph(icon) + name, "tile16"),
+      )
+      .join("") +
+    "</div>"
+  );
+}
 const tap = (key, label) => btn("hub:" + key, esc(label), "tile16");
 const grid = (html) => '<div class="grid16">' + html + "</div>";
 const row = (key, title, sub = "") =>
@@ -318,31 +331,33 @@ export async function center(
                       tap("shortcuts", "快速记账")
                     : tap("end", "收工核对") + tap("shift", "交班记录"),
               )) +
-          grid(
-            [
-              ["busy", "忙碌大键盘"],
-              ["catchup", "智能补账"],
-              ["business17", "经营分析"],
-              ["quick", "快捷收款板"],
-              ["ask", "问问账本"],
-              ["archive", "月末归档"],
-              ["combo", "组合收付"],
-              ["pending", "应收与垫付"],
-              ["find", "对象与凭证"],
-              ["shift", "班次交接"],
-              ["cash", "现金点钞"],
-              ["budget", "月度分析"],
-              ["calendar", "收支日历"],
-              ["report", "自选报表"],
-              ["safe", "安全检查"],
-              ["calc", "计算助手"],
-              ["draft", "续写草稿"],
-              ["settings", "单手与首页"],
-              ["end", "收工检查"],
-            ]
-              .map((a) => tap(...a))
-              .join(""),
-          ) +
+          '<div class="tools20">' +
+          workGroup("记账与查找", [
+            ["busy", "忙碌大键盘", "banknote"],
+            ["quick", "快捷收款板", "wallet"],
+            ["draft", "续写草稿", "pencil"],
+            ["catchup", "智能补账", "clock-3"],
+            ["combo", "组合收付", "hand-coins"],
+            ["calc", "计算助手", "plus"],
+            ["find", "对象与凭证", "receipt-text"],
+            ["ask", "问问账本", "search"],
+          ]) +
+          workGroup("交班与核对", [
+            ["shift", "班次交接", "clock-3"],
+            ["cash", "现金点钞", "banknote"],
+            ["pending", "应收与垫付", "wallet"],
+            ["end", "收工检查", "calendar-check"],
+          ]) +
+          workGroup("报表与归档", [
+            ["business17", "经营分析", "chart-column"],
+            ["budget", "月度分析", "calendar-days"],
+            ["calendar", "收支日历", "calendar-check"],
+            ["report", "自选报表", "file-spreadsheet"],
+            ["archive", "月末归档", "book-heart"],
+            ["safe", "安全检查", "shield-check"],
+          ]) +
+          "</div>" +
+          line("hub:settings", "settings-2", "单手与首页") +
           btn("hub:desktop", "宽屏流水核对", "secondary wide16") +
           line("deskBills", "receipt-text", "导入账单比对") +
           line("queue155", "calendar-days", "跨日待办") +

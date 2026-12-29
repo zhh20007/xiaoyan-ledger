@@ -1,1 +1,1 @@
-export const wallDigest = "44d17c1a28a955c09ae2962e5a3e0ab3938d7e0987bb1fa4d6d83a760850735d";
+export const wallDigest = "ca43e9dc0d19a195448fa21ea2d9a3df9300ac9c09af6b78646973eea71b433a";
