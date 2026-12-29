@@ -1,6 +1,5 @@
 import { check, checkedMonths, validate } from "./ledger.js";
 import { btn, esc, field, line, today } from "./ui.js";
-import { compare } from "./work.js";
 import { checkLinks } from "./business.js";
 
 // Keep verified evidence independent of the user's download acknowledgement.
@@ -157,12 +156,86 @@ export function monthPage({ profile, book, formPage, save, finish }) {
     },
   );
 }
+function changedFields(a, b) {
+  if (!a || !b) return "";
+  const fields = [
+    ["金额", "fen"],
+    ["方向", "type"],
+    ["日期", "date"],
+    ["时间", "time"],
+    ["事项", "item"],
+    ["方式", "method", "split"],
+    ["备注", "note"],
+    ["交易编号", "reference"],
+    ["对象", "party"],
+    ["附件", "photo", "morePhotos"],
+    ["关联", "parent", "refundOf", "obligation", "group", "cycle"],
+    ["到期日", "dueDate"],
+    ["自定义字段", "fieldName", "fieldValue"],
+    ["回收站状态", "deleted"],
+  ];
+  const names = fields
+    .filter(([, ...keys]) =>
+      keys.some(
+        (k) => a[k] !== b[k] && JSON.stringify(a[k]) !== JSON.stringify(b[k]),
+      ),
+    )
+    .map(([label]) => label);
+  return " · 差异：" + (names.join("、") || "修改时间或其他信息");
+}
+export function renderDifferences(delta, describe) {
+  const panel = document.querySelector("#restoreDiff"),
+    prev = document.querySelector("#diffPrev"),
+    next = document.querySelector("#diffNext");
+  function show(offset) {
+    const page = delta.slice(offset, offset + 50);
+    panel.innerHTML =
+      (delta.length
+        ? "<p>第 " +
+          (offset + 1) +
+          " 至 " +
+          (offset + page.length) +
+          " 项，共 " +
+          delta.length +
+          " 项</p>"
+        : "") +
+      page
+        .map(
+          ([kind, a, b]) =>
+            "<p>" +
+            kind +
+            " · " +
+            esc(describe(a)) +
+            " → " +
+            esc(describe(b)) +
+            changedFields(a, b) +
+            "</p>",
+        )
+        .join("");
+    prev.hidden = offset === 0;
+    next.hidden = offset + page.length >= delta.length;
+    prev.onclick = () => turn(offset - 50);
+    next.onclick = () => turn(offset + 50);
+  }
+  function turn(offset) {
+    show(offset);
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start" });
+  }
+  show(0);
+}
 export function pickRows(
-  { book, profile, preview, modal, money, save, finish },
+  { book, profile, delta, modal, money, save, finish, restoreIds },
   offset = 0,
 ) {
-  check(preview, "请重新选择快照");
-  const delta = compare(book.records, preview).filter(([, , b]) => b);
+  check(
+    Number.isInteger(offset) &&
+      offset >= 0 &&
+      offset % 25 === 0 &&
+      offset < delta.length,
+    "请重新选择快照",
+  );
   const part = delta.slice(offset, offset + 25);
   const describe = (r) =>
     r
@@ -184,17 +257,20 @@ export function pickRows(
     "选择要恢复的流水",
     "<p>只替换所选编号及其票据，其他流水和设置保留。关联不完整时会取消整次操作。共 " +
       delta.length +
-      " 笔可选，每页单独保存。</p>" +
+      " 笔可选，翻页保留勾选。关闭后清空选择。</p><p id='pickedCount' role='status'></p>" +
       '<form id="restore18">' +
       part
         .map(
           ([, a, b], i) =>
             '<label><input type="checkbox" name="pick" value="' +
             i +
-            '">当前 · ' +
+            '"' +
+            (restoreIds.has(b.id) ? " checked" : "") +
+            ">当前 · " +
             describe(a) +
             "<br>恢复为 · " +
             describe(b) +
+            changedFields(a, b) +
             "</label>",
         )
         .join("") +
@@ -202,31 +278,49 @@ export function pickRows(
       (offset + 25 < delta.length
         ? btn("pick18:" + (offset + 25), "下一页", "secondary")
         : "") +
-      '<button class="primary">恢复本页选中项</button></form>',
+      '<button type="button" class="text" id="clearRestore">清空所有页勾选</button><button class="primary">恢复所有页选中项</button></form>',
   );
-  return async (form) => {
-    const selected = new Map(
-      new FormData(form).getAll("pick").map((i) => {
-        const r = part[+i][2];
-        return [r.id, { ...r, stamp: Date.now() }];
-      }),
-    );
-    check(selected.size, "请先选择流水");
+  const form = document.querySelector("#restore18");
+  const inputs = [...form.querySelectorAll("input[name=pick]")];
+  function update() {
+    document.querySelector("#pickedCount").textContent =
+      "第 " +
+      (offset / 25 + 1) +
+      " / " +
+      Math.ceil(delta.length / 25) +
+      " 页 · 全部已选 " +
+      restoreIds.size +
+      " 笔";
+  }
+  for (const input of inputs)
+    input.onchange = () => {
+      const id = part[+input.value][2].id;
+      if (input.checked) restoreIds.add(id);
+      else restoreIds.delete(id);
+      update();
+    };
+  document.querySelector("#clearRestore").onclick = () => {
+    restoreIds.clear();
+    for (const input of inputs) input.checked = false;
+    update();
+  };
+  update();
+  return async () => {
+    const selected = new Map();
+    for (const [, , r] of delta)
+      if (restoreIds.has(r.id)) selected.set(r.id, { ...r, stamp: Date.now() });
+    const count = selected.size;
+    check(count, "请先选择流水");
+    check(count === restoreIds.size, "差异已经变化，请重新选择备份");
     const records = book.records.map((r) => {
       const next = selected.get(r.id);
       selected.delete(r.id);
       return next || r;
     });
-    records.push(...selected.values());
+    for (const row of selected.values()) records.push(row);
     validate(records);
     checkLinks(records, profile.ops || []);
-    if (
-      !confirm(
-        "确认恢复选中的 " +
-          form.querySelectorAll(":checked").length +
-          " 笔？受影响的日结需复核。",
-      )
-    )
+    if (!confirm("确认恢复选中的 " + count + " 笔？受影响的日结需复核。"))
       return;
     await save({ records });
     finish("已恢复所选流水，其他流水保留");

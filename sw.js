@@ -1,11 +1,11 @@
 const prefix='xy11-'+self.registration.scope+'-v16-'
-const version=prefix+'cde1e83fe49af9'
+const version=prefix+'430a86f6ffda45'
 const hashes={
   "180.png": "a25fd181faf0c9cc68d25f2fd7cb32ec99fb44991c7a8398b55964d11f58fd0b",
   "192.png": "185689c68483d8535cdc197961c1e4994f32f42d462dbd8e767a1c0df02efb5c",
   "512.png": "872b9868828598b513dfc62a343317be01be2befae38ad5c4b9d3732aba6a9ab",
   "analysis-worker.js": "bd0eac75df8f3af822fb2fd4e706ef7cc8b2c1193ad435c74539fa817fcf40de",
-  "app.js": "a5effbc58491b90dc06bee439591eac9204a2607dd06aef7a6b213a290a4273f",
+  "app.js": "ae96123e1d8dc31c03664a9b389c638c08986bddd3ef387083997863c601812f",
   "app.webmanifest": "ce0ae74d67f640cd5b6feaba8203bfbec0010be6e3d512ed7848a55c382b4dfe",
   "archive16.js": "9bb8b100fdf9fd9362361a7e385c60d626b6baf36a37dcab17a06bbdcfb4faa6",
   "assistant.js": "ecc0c9d6f8564b08a32567d4e58670ca162e4c98b2781717816d4361cbd6dd30",
@@ -57,7 +57,7 @@ const hashes={
   "receipt.js": "205ee000750ca5d1750ba056dbb38a7e0a019c3747bc8e1253da4b9433db4482",
   "report.js": "904562e267cbcbe815f64250f867578b2ebb24d5121594095706d1075067c881",
   "rooms.webp": "1bc8991622cad498bd02bfa99e39e88e0c8aa049a4b5a9961de98a2b3d188d44",
-  "safety18.js": "c277ac07520efbeaf11a3c65f5d3e7832c205e8d54d767ea67ea88f05ffdcf73",
+  "safety18.js": "120a84c762989c289061bddf962e60a3197a8f4316ff1150fe0a21cd3348c6de",
   "scan16.js": "9e80c5b28d144c1ac8c191afd37a9e404df1a0e46f7572c802fb1065b449adf4",
   "session.js": "439d44859d50c3c3aa54f0410f13c3e205fd57e8ea629ab81a43e78d8bd74ee4",
   "sight.css": "d0c60b2d53aa1555e0d7848870875f8416d9e75e3792e3878dbac98ccb7a22b2",
@@ -72,8 +72,8 @@ const hashes={
   "tools.js": "e1d616948e965d5ff32d1b9823ffb9f851778d11b5ac096656f7b722b60797b6",
   "touch.js": "66d53646b8d9ff3b623fd5a703bf115659808f3182aa92e65408d1451fac9c11",
   "ui.js": "288aab25e8febb21dd51c65769f6dd712723dcd5f15cd96d1eb00d809e9c55e3",
-  "vault.js": "286bcab833213e463f8dbca38db2084efcf422b35bdd84d123c01813eab178c8",
-  "version.js": "3f0f7af9a5a6a7b11acb9998963feef0f8de8f7ed192b6ec5d32dbe2542b0565",
+  "vault.js": "d84df806cbc26753b29e17f6a50002d441accab7a55dc06822b9e80f56cd2d10",
+  "version.js": "9a78460bdc2f53d596daf41a3af6b19eb7de56dc219c645f4f16127ffbee0ed1",
   "wall-lock.js": "9415b20b5b0828f4cc4d633f53b09d53622b104cdd7e049334a67e630db669c0",
   "wall-version.js": "ee35124c409cb69d3193890352a4f46b0eefa598edab0cd6c24342f06b344983",
   "wall.bin": "44d17c1a28a955c09ae2962e5a3e0ab3938d7e0987bb1fa4d6d83a760850735d",

@@ -13,6 +13,7 @@ import {
   authorizeMonths,
   monthPage,
   pickRows,
+  renderDifferences,
   markChanges,
   proofText,
   checkSpace,
@@ -276,6 +277,7 @@ function close() {
   document.body.append($("output"));
   dialog.close();
   dialog.innerHTML = "";
+  restorePlan = null;
   preview = null;
   previewProfile = null;
   importingFile = false;
@@ -1210,6 +1212,7 @@ async function run(action) {
     busy = false;
   }
 }
+let restorePlan;
 function previewBook(data, settings = null, fromFile = false) {
   importingFile = fromFile;
   previewProfile = settings;
@@ -1217,6 +1220,11 @@ function previewBook(data, settings = null, fromFile = false) {
   preview = data;
   const active = live(data);
   const delta = compare(book.records, data);
+  restorePlan = {
+    revision: book.revision,
+    delta: delta.filter(([, , incoming]) => incoming),
+    restoreIds: new Set(),
+  };
   const describe = (r) =>
     r
       ? (r.deleted ? "回收站 " : "") +
@@ -1238,7 +1246,8 @@ function previewBook(data, settings = null, fromFile = false) {
   modal(
     "核对导入内容",
     "<p>" +
-      differences(book, profile, { records: data, profile: settings }).text +
+      differences(book, profile, { records: data, profile: settings }, delta)
+        .text +
       "</p><p>有效账目 " +
       active.length +
       " 笔，回收站 " +
@@ -1250,20 +1259,7 @@ function previewBook(data, settings = null, fromFile = false) {
       "<details><summary>按记录编号比较 · " +
       ([...counts].map(([k, n]) => k + " " + n).join(" / ") || "无账目差异") +
       "</summary>" +
-      delta
-        .slice(0, 100)
-        .map(
-          ([k, a, b]) =>
-            "<p>" +
-            k +
-            " · " +
-            esc(describe(a)) +
-            " → " +
-            esc(describe(b)) +
-            "</p>",
-        )
-        .join("") +
-      (delta.length > 100 ? "<p>仅展示前 100 项</p>" : "") +
+      '<div id="restoreDiff"></div><button type="button" id="diffPrev" class="text">上一页</button><button type="button" id="diffNext" class="text">下一页</button>' +
       "</details><p>将恢复 " +
       Object.keys(settings?.closes || {}).length +
       " 天日结，" +
@@ -1289,6 +1285,7 @@ function previewBook(data, settings = null, fromFile = false) {
       btn("replace", "确认替换账本", "primary") +
       btn("close", "取消", "secondary"),
   );
+  renderDifferences(delta, describe);
 }
 function transfer(out, verify = false) {
   verification = verify;
@@ -1409,14 +1406,18 @@ async function action(key) {
       return monthPage({ profile, book, formPage, save, finish });
     if (a === "quick18") return quickPage(modal);
     if (a === "remind18") return reminder(formPage, download);
+    check(
+      restorePlan && restorePlan.revision === book.revision,
+      "账本已变化，请重新选择备份",
+    );
     const handler = pickRows(
-      { book, profile, preview, modal, money, save, finish },
+      { book, profile, modal, money, save, finish, ...restorePlan },
       +v,
     );
     const f = $("#restore18");
     f.onsubmit = (e) => {
       e.preventDefault();
-      run(() => handler(f));
+      run(handler);
     };
     return;
   }
@@ -2627,7 +2628,7 @@ async function extra(a, v, r) {
         "版本记录",
         "<h3>" +
           version +
-          " · 票据少返工</h3><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
+          " · 按需恢复</h3><p>可翻页查看全部流水差异，跨页勾选押金和退款后一次恢复。关闭预览即清空选择。</p><p>批量识票失败，可以只重试这张或重新选图。票据仓库支持按事项、日期、方式、备注和交易编号组合查找。</p><p>账单分页核对，保留最多 500 笔选择。交班单保存当时待收、待付和未退押金摘要。信箱新密码可选 4 至 8 位，旧长密码仍可使用。</p>" +
           (profile.workMode
             ? ""
             : btn("world:why", "关于开发者 · 给小妍的一封信", "text")) +
