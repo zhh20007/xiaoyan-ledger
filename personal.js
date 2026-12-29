@@ -1,3 +1,5 @@
+import { passwordField21 } from "./vault.js";
+import { outputKey21, fileKey21, pair21 } from "./love17-access.js";
 import { enterWall } from "./wall-lock.js";
 import { occasion, dates, mood } from "./companion.js";
 import { balanced } from "./work.js";
@@ -108,6 +110,7 @@ export function world({ p, book, idx, modal, save, render, start }) {
         ]),
       ],
       secure: protectedBook(),
+      paired: !!pair21(),
       months: [...new Set([day.slice(0, 7), ...idx.months.keys()])]
         .sort()
         .reverse(),
@@ -132,7 +135,12 @@ export function world({ p, book, idx, modal, save, render, start }) {
       },
       async receive(file, password) {
         check(file.size < 7000000, "礼物过大");
-        const data = await read(await file.text(), password, true, "gift");
+        const data = await read(
+          await file.text(),
+          password || pair21(),
+          true,
+          "gift",
+        );
         check(
           !data.records.length &&
             data.profile.gifts.length >= 1 &&
@@ -169,15 +177,12 @@ export function partition({
       (out
         ? ""
         : '<input type="file" name="file" required aria-label="分区备份">') +
-      field(
-        out ? "文件密码（4 至 8 位）" : "文件密码",
-        "password",
-        "",
-        "password",
-        'required autocomplete="off"',
-      ),
+      passwordField21(out),
     out ? "生成加密备份" : "核对分区",
     async (v, form) => {
+      v.password = out
+        ? await outputKey21(v.password, v.repeat21)
+        : v.password || fileKey21();
       if (out) {
         try {
           ensureBackupFits(work ? book.records : [], checkedProfile(select(p)));

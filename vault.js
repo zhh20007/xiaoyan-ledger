@@ -1,3 +1,44 @@
+import {
+  active21,
+  outputKey21,
+  fileKey21,
+  configured21,
+  mailRecord21,
+  decodeMail21,
+} from "./love17-access.js";
+import { validateBox } from "./love17-core.js";
+export async function houseOption21(profile) {
+  if (profile.workMode) return "";
+  const room = await mailRecord21();
+  if (!room) return "";
+  if (room.value instanceof ArrayBuffer && !room.linked21)
+    return "<p>小屋仍用旧密码。本次不含小屋，请先单独备份，或到密码与安全合并。</p>";
+  return '<label><input name="house21" type="checkbox" checked>一起备份小妍的小屋（信件和猫窝）</label>';
+}
+export async function includeHouse21(form) {
+  if (!form.elements.house21?.checked) return null;
+  const room = await mailRecord21();
+  check(room, "小屋状态有变化，请重新打开");
+  return decodeMail21(room);
+}
+export function passwordField21(out) {
+  return out && active21()
+    ? "<p>本次自动使用主密码加密。</p>"
+    : "<label>" +
+        (out
+          ? configured21()
+            ? "主密码"
+            : "首次设置主密码（4 至 8 位，请记好）"
+          : active21()
+            ? "旧文件原密码（留空用主密码）"
+            : "文件原密码") +
+        '<input type="password" name="password" autocomplete="off" ' +
+        (out ? "required" : "") +
+        "></label>" +
+        (out && !configured21()
+          ? '<label>再输入一次主密码<input name="repeat21" type="password" autocomplete="new-password"></label><p>主密码用于新备份。记账仍可免密，原有锁定设置不变。</p>'
+          : "");
+}
 import { checkLinks } from "./business.js";
 import {
   derive,
@@ -46,15 +87,21 @@ async function index(file, pass) {
     new TextDecoder().decode(await open(key, file.slice(16))),
   );
   check(
-    ["XY15", "XY16"].includes(meta.version) &&
+    ["XY15", "XY16", "XYHouse1"].includes(meta.version) &&
       Array.isArray(meta.parts) &&
       meta.parts.length <= 1024,
     "索引无效",
   );
-  return { salt, key, parts: meta.parts };
+  return {
+    salt,
+    key,
+    parts: meta.parts,
+    withHouse: meta.version === "XYHouse1",
+  };
 }
 // Keep whole rows together so appending entries only replaces the last volume.
-function* groups(records, profile) {
+function* groups(records, profile, house) {
+  if (house) yield { house: validateBox(house) };
   let rows = [],
     size = 0;
   for (const r of records) {
@@ -84,7 +131,7 @@ function* groups(records, profile) {
   if (batch.length) yield { gifts: batch };
   yield { preferences };
 }
-export async function pack(records, profile, pass, base) {
+export async function pack(records, profile, pass, base, house = null) {
   if (!base) checkNewPassword(pass);
   validate(records);
   profile = checkedProfile(profile);
@@ -96,8 +143,11 @@ export async function pack(records, profile, pass, base) {
   const parts = [],
     files = [];
   const known = new Map(prior.parts.map((p) => [p.hash, p]));
-  for (const group of groups(records, profile)) {
+  let packedBytes = 0;
+  for (const group of groups(records, profile, house)) {
     const data = bytes(group);
+    packedBytes += data.length;
+    check(packedBytes < 140e6, "合并包太大，请取消勾选小屋，再到小屋单独备份");
     for (let i = 0; i < data.length; i += 5e6) {
       const piece = data.subarray(i, i + 5e6),
         hash = await digest(piece);
@@ -117,7 +167,13 @@ export async function pack(records, profile, pass, base) {
   }
   const name = today() + "-" + crypto.randomUUID().slice(0, 8) + ".xyindex";
   const manifest = new File(
-    [prior.salt, await seal(prior.key, bytes({ version: "XY16", parts }))],
+    [
+      prior.salt,
+      await seal(
+        prior.key,
+        bytes({ version: house ? "XYHouse1" : "XY16", parts }),
+      ),
+    ],
     name,
   );
   check(
@@ -132,7 +188,8 @@ export async function unpack(files, pass) {
     files = await splitMove(files[0]);
   const indices = files.filter((f) => f.name.endsWith(".xyindex"));
   check(indices.length === 1, "请只选一个索引及其全部分卷");
-  const { key, parts } = await index(indices[0], pass);
+  let house;
+  const { key, parts, withHouse } = await index(indices[0], pass);
   const map = new Map(files.map((f) => [f.name, f]));
   let records = [],
     gifts = [],
@@ -152,14 +209,17 @@ export async function unpack(files, pass) {
     group = [];
     if (value.rows) for (const row of value.rows) records.push(row);
     else if (value.gifts) gifts.push(...value.gifts);
-    else profile = value.preferences;
+    else if (value.house) {
+      check(!house && withHouse);
+      house = validateBox(value.house);
+    } else profile = value.preferences;
   }
-  check(!group.length && profile, "备份不完整");
+  check(!!house === withHouse && !group.length && profile, "备份不完整");
   validate(records);
   profile = checkedProfile({ ...profile, gifts });
   checkLinks(records, profile.ops || []);
   ensureBackupFits(records, profile, true);
-  return { records, profile };
+  return { records, profile, ...(house ? { house } : {}) };
 }
 export const countPhotos = (records) =>
   records.reduce(
@@ -191,12 +251,13 @@ export function differences(
       " 天日结。",
   };
 }
-export function vault(
+export async function vault(
   { book, profile, modal, formPage, previewBook, save, finish },
   mode,
 ) {
   const move = mode === "move155",
     out = move || mode === "pack";
+  const extra = out ? await houseOption21(profile) : "";
   formPage(
     move ? "加密换机单包" : out ? "加密分卷备份" : "分卷试恢复",
     move
@@ -207,18 +268,24 @@ export function vault(
     out ? "生成并检查" : "试恢复并比对",
     async (v, f) => {
       if (out) {
+        const pass = v.base?.size
+          ? v.password || fileKey21()
+          : await outputKey21(v.password || fileKey21(), v.repeat21);
+        const house = await includeHouse21(f);
         let files = await pack(
           book.records,
           profile,
-          v.password,
+          pass,
           v.base?.size ? v.base : null,
+          house,
         );
         if (!f.isConnected) return;
         if (move) {
           const file = bundleMove(files);
-          const proof = await unpack([file], v.password);
+          const proof = await unpack([file], pass);
           check(
-            differences(book, profile, proof).same,
+            differences(book, profile, proof).same &&
+              JSON.stringify(proof.house || null) === JSON.stringify(house),
             "换机包回读不一致，请重新生成",
           );
           if (!f.isConnected) return;
@@ -264,10 +331,13 @@ export function vault(
             { once: true },
           );
       } else {
-        const data = await unpack([...f.elements.bundle.files], v.password);
+        const data = await unpack(
+          [...f.elements.bundle.files],
+          v.password || fileKey21(),
+        );
         if (!f.isConnected) return;
         const diff = differences(book, profile, data);
-        if (diff.same) {
+        if (diff.same && !data.house) {
           await save({
             baselinePhotos: countPhotos(book.records),
             verified: today(),
@@ -280,20 +350,18 @@ export function vault(
           });
           return finish("分卷试恢复通过，内容与本机一致");
         }
-        previewBook(data.records, data.profile, true);
+        previewBook(data.records, data.profile, true, data.house);
       }
     },
   );
   const f = document.querySelector("#sheet");
   f.lastElementChild.insertAdjacentHTML(
     "beforebegin",
-    "<label>备份密码" +
-      (move
-        ? "（4 至 8 位）"
-        : out
-          ? "（新建 4 至 8 位，增量沿用原密码）"
-          : "") +
-      '<input type="password" name="password" autocomplete="off" required></label>',
+    passwordField21(out) +
+      extra +
+      (out && !move && active21()
+        ? '<details><summary>沿用改密前的增量索引</summary><label>原索引密码<input name="password" type="password" autocomplete="off"></label>旧分卷沿用原密码，要使用新密码请重新生成全套。</details>'
+        : ""),
   );
 }
 

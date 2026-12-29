@@ -26,7 +26,27 @@ const backToBook =
     ? "./index.html?ledger=personal"
     : "./index.html";
 if (!admin) document.querySelector("header a").href = backToBook;
-let restoration;
+let restoration,
+  access,
+  offlinePassword,
+  linked = false;
+const embedded = window.frameElement?.id === "inbox21";
+function newLocal(label, name = "secret") {
+  return password(label, name, true);
+}
+async function localCredential(secret) {
+  return linked ? access.enter21(secret) : secret;
+}
+async function loadLinked(record, pass) {
+  const data = await open(
+    new Blob([record.value]),
+    await localCredential(pass),
+    purpose,
+  );
+  box = validateBox(data.value);
+  key = data.pair;
+  render();
+}
 const modes = [
   "想被抱抱",
   "有点委屈",
@@ -118,11 +138,15 @@ function cover() {
   if (!box) return;
   document.querySelectorAll("audio").forEach((audio) => audio.pause());
   document.body.classList.add("covered");
-  curtain.innerHTML = `<form id="resume"><h2>信箱已遮挡</h2>${key ? password(admin ? "管理密码" : "信箱密码") : "<p>未开启本机加密，任何人均可继续查看。</p>"}<p role="alert"></p><button class="primary">${key ? "解锁信箱" : "继续查看"}</button></form>${admin ? "" : '<a href="' + backToBook + '">返回账本</a>'}`;
+  curtain.innerHTML = `<form id="resume"><h2>信箱已遮挡</h2>${key ? password(linked ? "主密码" : admin ? "管理密码" : "信箱密码") : "<p>未开启本机加密，任何人均可继续查看。</p>"}<p role="alert"></p><button class="primary">${key ? "解锁信箱" : "继续查看"}</button></form>${admin ? "" : '<a href="' + backToBook + '">返回账本</a>'}`;
   if (!curtain.open) curtain.showModal();
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) cover();
+  if (document.hidden) {
+    if (linked || !key) document.body.classList.add("covered");
+    else cover();
+  } else if (linked && access.expired21()) cover();
+  else if (!curtain.open) document.body.classList.remove("covered");
 });
 window.addEventListener("pagehide", cover);
 function fail(e) {
@@ -144,6 +168,10 @@ function fail(e) {
   } else notify(msg);
 }
 async function start() {
+  if (location.protocol !== "file:") {
+    access = await import("./love17-access.js");
+    await access.inspect21();
+  }
   ensure(crypto.subtle, "请使用安全网址打开信箱");
   const record = await new Promise((resolve, reject) => {
     const req = indexedDB.open("xy-love17-" + (admin ? "admin" : "yan"), 1);
@@ -157,8 +185,25 @@ async function start() {
     };
   });
   revision = record?.revision || 0;
+  linked = !!record?.linked21;
+  if (embedded && !admin) {
+    document.querySelector("header a").onclick = (e) => {
+      e.preventDefault();
+      window.parent.document.querySelector('dialog [data-a="close"]').click();
+    };
+    if (linked) window.useAccess21 = (pass) => loadLinked(record, pass);
+  }
   if (admin || record?.value instanceof ArrayBuffer) {
     app.innerHTML = `<section>${sprite(7)}<h1>${admin ? "涵哥的写信桌" : "小妍的信箱"}</h1><p>本机密码仅用于这台设备，忘记后无法找回。</p><form id="unlock">${password(admin ? (record ? "管理密码" : "设置管理密码") : "信箱密码", "secret", !record)}${record ? "" : password("再输入一次", "again", true)}<button class="primary">${record ? "解锁" : "创建写信桌"}</button></form></section>`;
+    if (linked || (!record && access?.configured21())) {
+      app.querySelector("p").textContent = "输入本机主密码，账本和小屋共用。";
+      app.querySelector("[name=again]")?.closest("label").remove();
+      const field = app.querySelector("[name=secret]");
+      field.placeholder = "主密码";
+      field.parentElement.firstChild.textContent = "本机主密码";
+    }
+    if (embedded && linked)
+      window.frameElement.dispatchEvent(new Event("mail-ready"));
     return;
   }
   box = record?.value || empty();
@@ -181,7 +226,7 @@ async function save(next, nextKey = key) {
     tx.onabort = () => reject(tx.error || Error("另一页已更新，请刷新后重试"));
     req.onsuccess = () => {
       if ((req.result?.revision || 0) !== revision) return tx.abort();
-      store.put({ value, revision: revision + 1 }, 1);
+      store.put({ value, revision: revision + 1, linked21: linked }, 1);
     };
   });
   const changed = key !== nextKey;
@@ -208,7 +253,7 @@ function render() {
   const active = tab === "信箱" ? all : all.filter((x) => x.kind === tab);
   const birthday =
     cat.birth && cat.birth.slice(5) === date(Date.now()).slice(5, 10);
-  app.innerHTML = `${!admin && !key ? '<section class="warning"><strong>信箱尚未加密</strong><p>拿到设备的人可以读信。设置独立密码后，已有信件和猫窝一起加密。</p>' + btn("protect", "开启本机加密", "primary") + "</section>" : ""}<section class="hero">${sprite(tab === "猫窝" ? (birthday ? 8 : cat.pose) : 7)}<small>${admin ? "致小妍" : "来自涵哥和你"} · 私人收藏</small><h1>${admin ? "涵哥的写信桌" : "小妍的信箱"}</h1><p>只存在本机。分享加密文件给${other}，对方收信后才能看到。</p><div class="row">${btn("write", "写一封信", "primary")}${btn("receive", "收信")}${btn("archive", "小屋备份")}${key ? btn("settings", admin ? "管理密码" : "修改信箱密码") + btn("lock", "锁定") : ""}</div></section>
+  app.innerHTML = `${!admin && !key ? '<section class="warning"><strong>信箱尚未加密</strong><p>拿到设备的人可以读信。可使用主密码保护信件和猫窝。</p>' + btn("protect", "开启本机加密", "primary") + "</section>" : ""}<section class="hero">${sprite(tab === "猫窝" ? (birthday ? 8 : cat.pose) : 7)}<small>${admin ? "致小妍" : "来自涵哥和你"} · 私人收藏</small><h1>${admin ? "涵哥的写信桌" : "小妍的信箱"}</h1><p>只存在本机。分享加密文件给${other}，对方收信后才能看到。</p><div class="row">${btn("write", "写一封信", "primary")}${btn("receive", "收信")}${btn("archive", "小屋备份")}${key ? btn("settings", admin ? "管理密码" : "修改信箱密码") + btn("lock", "锁定") : ""}</div></section>
  ${!admin && tab === "信箱" ? `<section><h2>今天想被怎么爱？</h2><div class="modes">${modes.map((m, i) => btn("mode:" + i, m)).join("")}</div></section>` : ""}
  <nav>${["信箱", "共同愿望", "照片回忆", "猫窝"].map((x) => btn("tab:" + x, x, x === tab ? "active" : "")).join("")}</nav>
  ${future ? "<p>还有 " + future + " 份惊喜，到了约定时间就会出现。</p>" : ""}
@@ -276,9 +321,10 @@ function attachment(file, name, remove) {
 }
 function exchange(x) {
   item = x;
+  const paired = !!access?.pair21();
   modal(
     x ? "分享给" + other : "收下" + other + "的信",
-    `<form id="exchange">${x ? "" : '<label>信件文件<input name="file" type="file" accept=".xylove,application/octet-stream" required></label>'}${password("两人约好的收信口令", "secret", !!x)}<small>新口令 4 至 8 位。请单独告诉对方，别用管理密码或账本密码。打开旧文件时输入原来的完整口令。</small><button class="primary">${x ? "生成加密信件" : "打开并收下"}</button></form>`,
+    `<form id="exchange">${x ? "" : '<label>信件文件<input name="file" type="file" accept=".xylove,application/octet-stream" required></label>'}${paired ? "<p>已配对，直接收发即可。</p><details><summary>旧信或换配对码</summary>" + password("原口令或新配对码").replace(" required", "") + "</details>" : password("两人约好的配对码", "secret", !!x)}<small>配对码 4 至 8 位，和对方单独约好。请勿分享主密码。</small>${access?.active21() ? '<label><input type="checkbox" name="remember" ' + (paired ? "" : "checked") + ">记住本次配对码</label>" : ""}<button class="primary">${x ? "生成加密信件" : "打开并收下"}</button></form>`,
   );
 }
 async function action(a) {
@@ -293,14 +339,31 @@ async function action(a) {
       tab = arg;
       return render();
     case "protect":
+      if (access?.configured21())
+        return modal(
+          "启用主密码",
+          '<form id="protect">' +
+            (access.active21()
+              ? "<p>使用已解锁的主密码保护小屋。</p>"
+              : password("本机主密码")) +
+            '<button class="primary">确认加密</button></form>',
+        );
       return modal(
         "开启本机加密",
-        `<p>已有信件与猫窝会一起加密。忘记密码无法找回，请先单独备份。</p><form id="protect">${password("设置信箱密码", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">确认加密</button></form>`,
+        `<p>已有信件与猫窝会一起加密。忘记密码无法找回，请先单独备份。</p><form id="protect">${password("设置主密码", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">确认加密</button></form>`,
       );
     case "settings":
+      if (!linked && access?.configured21())
+        return modal(
+          "合并到主密码",
+          '<form id="change">' +
+            password("原密码", "old") +
+            password("已有主密码") +
+            '<button class="primary">合并到主密码</button></form>',
+        );
       return modal(
-        admin ? "更换管理密码" : "修改信箱密码",
-        `<form id="change">${password("原密码", "old")}${password("新密码", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">保存新密码</button></form>`,
+        linked ? "修改本机主密码" : admin ? "更换管理密码" : "修改信箱密码",
+        `<form id="change">${linked ? "<p>将一起更新本机已合并的账套、小屋和新备份。旧文件仍用原密码。</p>" : ""}${password("原密码", "old")}${password("新密码", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">保存新密码</button></form>`,
       );
     case "write":
       return compose(["照片回忆", "共同愿望"].includes(tab) ? tab : "一封信");
@@ -332,8 +395,8 @@ async function action(a) {
       return modal(
         "小屋备份",
         `<p>只包括${me}这边的信件和猫窝，含定时信。备份请自己保管，切勿当作信件发送。换设备时可以在同一角色下恢复。</p>
-      <form id="backup">${password("设置独立备份口令", "secret", true)}${password("再输入一次", "again", true)}<button class="primary">加密备份</button></form>
-      <hr><form id="restore"><label>已有备份<input name="archive" type="file" accept=".xyhouse,application/octet-stream" required></label>${password("原备份口令")}<button>检查备份</button></form>`,
+      <form id="backup">${access?.active21() || offlinePassword ? "<p>自动使用主密码</p>" : access?.configured21() ? password("主密码") : newLocal("设置主密码") + newLocal("再输入一次", "again")}<button class="primary">加密备份</button></form>
+      <hr><form id="restore"><label>已有备份<input name="archive" type="file" accept=".xyhouse,application/octet-stream" required></label>${access?.active21() ? password("旧文件原口令（可留空）").replace(" required", "") : password("原备份口令")}<button>检查备份</button></form>`,
       );
     case "confirmRestore":
       ensure(restoration, "请重新选择备份");
@@ -378,12 +441,22 @@ async function action(a) {
 async function submit(form) {
   const values = new FormData(form),
     get = (n) => values.get(n),
-    secret = get("secret");
+    secret =
+      get("secret") ||
+      (form.id === "exchange"
+        ? access?.pair21()
+        : ["backup", "restore", "protect"].includes(form.id)
+          ? access?.fileKey21() || offlinePassword
+          : "");
   if (form.id === "resume") {
     const record = await currentRecord();
     ensure((record?.revision || 0) === revision, "信箱已更新，请刷新");
     if (key) {
-      await open(new Blob([record.value]), secret, purpose);
+      await open(
+        new Blob([record.value]),
+        await localCredential(secret),
+        purpose,
+      );
     }
     curtain.close();
     curtain.innerHTML = "";
@@ -392,9 +465,17 @@ async function submit(form) {
   }
   if (form.id === "protect") {
     ensure(!admin && !key && box, "信箱已加密");
-    ensure(secret === get("again"), "两次输入不一致");
-    newPassword(secret);
-    await save(box, await derive(secret));
+    if (!access?.configured21()) {
+      ensure(secret === get("again"), "两次输入不一致");
+      newPassword(secret);
+    }
+    const raw = access
+      ? access.configured21()
+        ? await access.enter21(secret)
+        : await access.begin21(secret)
+      : secret;
+    linked = !!access;
+    await save(box, await derive(raw));
     dialog.close();
     notify("已为本机信箱加密");
     return;
@@ -405,26 +486,45 @@ async function submit(form) {
     if (record) {
       const { pair, value } = await open(
         new Blob([record.value]),
-        get("old") || secret,
+        await localCredential(get("old") || secret),
         purpose,
       );
       ensure(revision === record.revision, "信箱已更新，请刷新");
       if (form.id === "unlock") {
+        if (!access) offlinePassword = secret;
         box = value;
         key = pair;
         render();
         return;
       }
     }
-    ensure(secret === get("again"), "两次输入不一致");
-    newPassword(secret);
-    await save(box || empty(), await derive(secret));
+    if (linked) {
+      ensure(secret === get("again"), "两次输入不一致");
+      await access.rotate21(get("old"), secret);
+      dialog.close();
+      notify("主密码已更新，请重新备份");
+      return;
+    }
+    if (!access?.configured21()) {
+      ensure(secret === get("again"), "两次输入不一致");
+      newPassword(secret);
+    }
+    const raw = access
+      ? access.configured21()
+        ? await access.enter21(secret)
+        : await access.begin21(secret)
+      : secret;
+    linked = !!access;
+    await save(box || empty(), await derive(raw));
+    if (!access) offlinePassword = secret;
     dialog.close();
     return;
   }
   if (form.id === "backup") {
-    ensure(secret === get("again"), "两次输入不一致");
+    if (!access?.configured21() && !offlinePassword)
+      ensure(secret === get("again"), "两次输入不一致");
     newPassword(secret);
+    if (access) await access.outputKey21(secret, get("again"));
     const backup = await seal(
       validateBox(box),
       await derive(secret),
@@ -499,14 +599,27 @@ async function submit(form) {
     $("#preview").scrollIntoView();
     return;
   }
+  const remember = async () => {
+    if (get("remember")) await access.rememberPair21(secret);
+  };
   if (item) {
-    transfer = await pack(item, secret);
+    ensure(
+      offlinePassword !== secret &&
+        (!access?.active21() || secret !== access.fileKey21()),
+      "请不要用主密码发信",
+    );
+    transfer = await pack(
+      item,
+      access ? await access.exchangeCode21(secret) : secret,
+    );
+    await remember();
     modal(
       "加密信件已备好",
       `<p>只含这封信。把文件发给${other}，请对方在信箱里点「收信」。</p>${navigator.canShare?.({ files: [transfer] }) ? btn("share", "系统分享", "primary") : ""}${btn("download", "保存文件")}`,
     );
   } else {
     const incoming = await unpack(get("file"), secret, me);
+    await remember();
     await save({ ...box, letters: merge(box.letters, incoming) });
     dialog.close();
     tab = "信箱";
@@ -524,7 +637,8 @@ async function run(fn) {
     fail(e);
   } finally {
     busy = false;
-    if (document.hidden && box && !curtain.open) cover();
+    if (document.hidden && box && !curtain.open)
+      document.body.classList.add("covered");
     document.body.removeAttribute("aria-busy");
   }
 }
@@ -545,9 +659,29 @@ dialog.onclose = () => {
     item = edit = transfer = restoration = null;
   }
 };
+for (const name of ["pointerdown", "keydown", "scroll", "input"]) {
+  document.addEventListener(
+    name,
+    () => {
+      if (!access?.active21()) return;
+      if (access.expired21()) {
+        access.forget21();
+        return cover();
+      }
+      access.touch21();
+      if (embedded) window.parent.document.dispatchEvent(new Event("keydown"));
+    },
+    { passive: true, capture: true },
+  );
+}
 let last = Date.now();
 setInterval(() => {
   const now = Date.now();
+  if (access?.expired21() && !curtain.open) {
+    access.forget21();
+    if (key) cover();
+    else if (dialog.open) dialog.close();
+  }
   if (!box || busy || dialog.open || tab === "猫窝") return;
   if (box.letters.some((x) => x.when > last && x.when <= now)) render();
   last = now;

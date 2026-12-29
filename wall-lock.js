@@ -68,7 +68,7 @@ export function enterWall(el, mount) {
     if (!live()) return;
     clear();
     el.innerHTML =
-      '<form id="wallGate"><div class="scene" data-room="0"><span class="cat"></span></div><h3>涵哥给小妍的二十封信</h3><p>在自己的设备上输入一次，以后打开彩蛋墙就不用再输啦。使用这个浏览器的人也能进入。</p><label>彩蛋墙专属密码<input type="password" name="wallKey" required autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="涵哥告诉你的密码"></label><p role="alert"></p><button class="primary">验证并记住这台设备</button></form>';
+      '<form id="wallGate"><div class="scene" data-room="0"><span class="cat"></span></div><h3>涵哥给小妍的二十封信</h3><p>首次用涵哥给的授权码打开礼物盒。只在这台设备验证一次，使用这个浏览器的人也能进入。</p><label>首次授权码<input type="password" name="wallKey" required autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="原彩蛋墙密码"></label><p role="alert"></p><button class="primary">验证并记住这台设备</button></form>';
     const form = el.querySelector("form");
     const alert = form.querySelector("[role=alert]");
     alert.textContent = message;

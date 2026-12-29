@@ -1,3 +1,4 @@
+import { validateBox } from "./love17-core.js";
 import { checkedComfort } from "./comfort18.js";
 import { checkLinks, verifyOps } from "./business.js";
 export const kinds = { income: "收入", expense: "支出", deposit: "暂收" };
@@ -218,7 +219,14 @@ export function checkNewPassword(pass) {
   const length = Array.from(pass).length;
   check(length >= 4 && length <= 8, "新密码请输入 4 至 8 位");
 }
-export async function backup(records, pass, profile, scope = "full") {
+export async function backup(
+  records,
+  pass,
+  profile,
+  scope = "full",
+  house = null,
+) {
+  check(!house || scope === "full");
   checkNewPassword(pass);
   const sixteen =
     profile &&
@@ -256,7 +264,8 @@ export async function backup(records, pass, profile, scope = "full") {
     await derive(pass, salt, 600000),
     utf.encode(
       JSON.stringify({
-        version: sixteen ? 16 : modern ? 15 : profile ? 14 : 11,
+        ...(house ? { house: validateBox(house) } : {}),
+        version: house ? 21 : sixteen ? 16 : modern ? 15 : profile ? 14 : 11,
         scope,
         records: validate(records),
         profile,
@@ -264,7 +273,15 @@ export async function backup(records, pass, profile, scope = "full") {
     ),
   );
   return JSON.stringify({
-    format: sixteen ? "XY16" : modern ? "XY15" : profile ? "XY14" : "XY11",
+    format: house
+      ? "XYHouse1"
+      : sixteen
+        ? "XY16"
+        : modern
+          ? "XY15"
+          : profile
+            ? "XY14"
+            : "XY11",
     salt: encode(salt),
     iv: encode(iv),
     data: encode(new Uint8Array(data)),
@@ -272,11 +289,13 @@ export async function backup(records, pass, profile, scope = "full") {
 }
 export async function read(text, pass, full = false, scope = "full") {
   let o = JSON.parse(text.replace(/^\uFEFF/, ""));
+  const unified = o.format === "XYHouse1";
   const sealed16 = o.format === "XY16";
   const sealed15 = o.format === "XY15";
   const sealed14 = o.format === "XY14";
   const legacy = o.__encrypted === true;
   if (
+    unified ||
     legacy ||
     ["XY10", "XY11", "XY12", "XY13", "XY14", "XY15", "XY16"].includes(o.format)
   ) {
@@ -297,14 +316,16 @@ export async function read(text, pass, full = false, scope = "full") {
     }
   }
   check(
-    (o.version === 16
-      ? sealed16 && o.scope === scope
-      : o.version === 15
-        ? sealed15 && o.scope === scope
-        : o.version === 14
-          ? sealed14 && o.scope === scope
-          : scope === "full") &&
-      [3, 10, 11, 12, 13, 14, 15, 16].includes(o.version) &&
+    (o.version === 21
+      ? unified && scope === "full" && o.scope === scope
+      : o.version === 16
+        ? sealed16 && o.scope === scope
+        : o.version === 15
+          ? sealed15 && o.scope === scope
+          : o.version === 14
+            ? sealed14 && o.scope === scope
+            : scope === "full") &&
+      [3, 10, 11, 12, 13, 14, 15, 16, 21].includes(o.version) &&
       Array.isArray(o.records),
     "文件用途不符，请检查是否选择了完整备份、分区备份或礼物",
   );
@@ -318,8 +339,14 @@ export async function read(text, pass, full = false, scope = "full") {
   );
 
   const profile = o.version >= 12 ? checkedProfile(o.profile) : null;
-  if (o.version === 16) checkLinks(records, profile?.ops || []);
-  return full ? { records, profile } : records;
+  if (
+    o.version === 21
+      ? unified && scope === "full" && o.scope === scope
+      : o.version === 16
+  )
+    checkLinks(records, profile?.ops || []);
+  const house = o.version === 21 ? validateBox(o.house) : null;
+  return full ? { records, profile, ...(house ? { house } : {}) } : records;
 }
 export function validPhoto(x) {
   return (

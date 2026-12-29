@@ -143,12 +143,36 @@ export function companions({
     );
   }
   function personal() {
-    if (!protectedBook())
-      return modal(
-        "给小妍的秘密",
-        "<p>生日、纪念日和私信只保存在加密账本中，请先设置本机密码。</p>" +
-          btn("security", "设置密码", "primary"),
+    if (!protectedBook()) {
+      if (!book.allowLocal21)
+        return modal(
+          "纪念日和私信",
+          "<p>私信需先设置本机密码。合照、回忆、心愿和日期可以不加密，能打开本机账本的人也能看到。</p>" +
+            btn("security", "使用主密码", "primary") +
+            btn("plain21:special", "不设密码，只记录日期", "secondary"),
+        );
+      return formPage(
+        "纪念日",
+        field(
+          "在一起的日子",
+          "anniversary",
+          profile.anniversary,
+          "date",
+          'max="' + today() + '"',
+        ) +
+          field(
+            "生日",
+            "birthday",
+            profile.birthday,
+            "date",
+            'max="' + today() + '"',
+          ) +
+          btn("security", "用主密码保护并开启私信", "text"),
+        "保存",
+        (v) =>
+          preferences({ anniversary: v.anniversary, birthday: v.birthday }),
       );
+    }
     formPage(
       "只给小妍看",
       field(

@@ -1500,7 +1500,14 @@ export async function center(
       );
     }
     case "memory": {
-      check(!p.workMode && protectedBook(), "请先退出工作模式并开启本机密码");
+      check(!p.workMode, "请先退出工作模式");
+      if (!protectedBook() && !book.allowLocal21)
+        return modal(
+          "我的回忆册",
+          "<p>可以用主密码保护回忆、合照、心愿和纪念日。选择不加密后，能打开本机账本的人也能看到这些内容。</p>" +
+            btn("security", "用主密码保护", "primary") +
+            btn("plain21:memory", "不设密码，仅保存在本机", "secondary"),
+        );
       const ms = p.memories || [],
         visible = ms
           .filter((x) => x.date <= d)
@@ -1571,7 +1578,7 @@ export async function center(
       );
     }
     case "album16":
-      check(!p.workMode && protectedBook());
+      check(!p.workMode && (protectedBook() || book.allowLocal21));
       if (
         confirm(
           "将导出今年心情、所有已完成心愿、已拆礼物文字和历年合照。文件不加密，请仅自己保管。",
@@ -1580,7 +1587,7 @@ export async function center(
         return download(keepsake(p), "小日子-" + d.slice(0, 4) + ".html");
       return;
     case "yearbook":
-      check(!p.workMode && protectedBook());
+      check(!p.workMode && (protectedBook() || book.allowLocal21));
       return download(
         new Blob(
           [

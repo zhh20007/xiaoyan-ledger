@@ -1,4 +1,6 @@
-export const personalLedger =
+import { enter21, local21, forget21 } from "./love17-access.js";
+let peer21 = false;
+export let personalLedger =
   typeof location !== "undefined" &&
   new URLSearchParams(location.search).get("ledger") === "personal";
 import {
@@ -18,16 +20,27 @@ const day = () => {
     .toISOString()
     .slice(0, 10);
 };
-const signal =
-  typeof window !== "undefined" && "BroadcastChannel" in window
+function channel21() {
+  return typeof window !== "undefined" && "BroadcastChannel" in window
     ? new BroadcastChannel(
         personalLedger ? "xiaoyan-vault-personal" : "xiaoyan-vault",
       )
     : null;
+}
+let signal = channel21();
 if (signal) signal.onmessage = () => location.reload();
+export async function openOther21(personal) {
+  check(!db, "请重新打开后再合并");
+  peer21 = true;
+  signal?.close();
+  personalLedger = personal;
+  signal = channel21();
+  return openLedger();
+}
 export const protectedBook = () => !!secret;
 export const lock = () => {
   secret = null;
+  forget21();
   location.reload();
 };
 // Snapshot manifests share immutable pages. Random references never contain row names.
@@ -380,7 +393,16 @@ export async function hasChanged(revision) {
 export async function load(key = "current") {
   return (await unpack(await get(key))) ?? empty();
 }
+export const linkedBook21 = async () => !!(await get("current"))?.access21;
+export function releasePeer21() {
+  if (!peer21) return;
+  secret = null;
+  db?.close();
+  db = null;
+  signal?.close();
+}
 export async function unlock(pass, lazy = false) {
+  if (await linkedBook21()) pass = await enter21(pass);
   const raw = await get("current");
   check(raw?.locked, "请刷新后重试");
   const key = await derive(pass, raw.salt, 600000),
@@ -524,6 +546,7 @@ export async function commit(
   await transaction(
     next.revision,
     (s, h, before, tx) => {
+      if (before?.access21) raw.access21 = true;
       if (draft) s.delete(draft[0]);
       persist(tx, batch);
       if (snapshot && before) s.put(before, "previous");
@@ -584,9 +607,17 @@ function scheduleCleanup() {
   }, 4000);
 }
 export async function protect(book, pass) {
+  checkNewPassword(pass);
+  check(!(await linkedBook21()), "请在密码与安全中修改主密码");
+  return rekey21(book, pass, false);
+}
+export async function linkBook21(book) {
+  check(!(await linkedBook21()), "此账套已合并，请重新打开");
+  return rekey21(book, local21(), true);
+}
+async function rekey21(book, pass, link) {
   await hydrate(book.records);
   check(!book.migrationPending, "请先完成升级");
-  checkNewPassword(pass);
   const s = random(16),
     key = await derive(pass, s, 600000),
     next = { ...book, revision: book.revision + 1, version12: true };
@@ -636,6 +667,7 @@ export async function protect(book, pass) {
       for (const [name, payload] of drafts) store.put(payload, name);
       for (const area of areas) tx.objectStore(area).clear();
       for (const batch of batches) persist(tx, batch);
+      if (link) now.access21 = true;
       store.put(now, "current");
       for (const [name, value] of others) store.put(value, name);
       for (const entry of past) h.put(entry);
